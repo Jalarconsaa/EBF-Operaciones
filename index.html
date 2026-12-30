@@ -196,9 +196,10 @@ const fechaCL=f=>{const m=String(f||'').match(/^(\d{4})-(\d{2})-(\d{2})/);return
 const EMO={'Pastizal':'🌾','Matorral':'🌿','Bosque':'🌲','Rastrojos':'🍂','Desecho':'🗑️','Zona de Interfaz':'🏘️','Predio Forestal':'🌳','Área Urbana':'🏙️','Superficial':'➡️','Copa':'🔥','Subterráneo':'⬇️','Pavesas':'✨','Escalera':'⬆️','Plano':'🟫','Pendiente':'⛰️','Quebrada':'🏞️','Otro':'❔','Leve':'🍃','Moderado':'💨','Fuerte':'🌪️','Viento':'💨','Combustible':'🌿','Estructuras':'🏠','Personas':'👥','Fauna':'🐾','Otros':'⚠️','Directo':'➡️','Indirecto':'↪️','Combinado':'🔀','En combate':'🔥','Contenido':'🧱','Controlado':'✅','Liquidado':'💧','Contener':'🧱','Controlar':'🎯','Liquidar':'💧','Replegar':'↩️','Desmovilizar':'🏁','Mando Único':'👤','Comando Unificado':'🤝','Alta':'🟢','Media':'🟡','Baja':'🔴','Analizar y seguir':'🔎','Preparar y seguir':'🧰','Preparar y defender':'🛡️','Atacar y correr':'⚡','Seguir el frente':'➡️','Mant. reservas':'📦','Bomberos':'🚒','CONAF':'🌲','CORMA':'🏭','Arauco':'🏭','CMPC':'🏭','Vista Hermosa':'🏭','Carabineros':'🚔','Salud':'🏥','PDI':'🕵️','Ejército':'🎖️','Armada':'⚓','Comandante del Incidente':'🎖️','Primer Respondedor':'👨‍🚒'};
 const ico=v=>(EMO[v]?EMO[v]+' ':'')+v;
 // UTM WGS84 (formato habitual en operaciones forestales en Chile: husos 18 y 19)
-function latLonToUTM(lat,lon){lat=parseFloat(lat);lon=parseFloat(lon);
+const ELIP={WGS84:{a:6378137,f:1/298.257223563},INT24:{a:6378388,f:1/297}};
+function latLonToUTM(lat,lon,el=ELIP.WGS84,zonaFija){lat=parseFloat(lat);lon=parseFloat(lon);
   if(!isFinite(lat)||!isFinite(lon)||Math.abs(lat)>84||Math.abs(lon)>180)return null;
-  const a=6378137,f=1/298.257223563,k0=0.9996,zona=Math.floor((lon+180)/6)+1,lon0=((zona-1)*6-180+3)*Math.PI/180,phi=lat*Math.PI/180,lam=lon*Math.PI/180-lon0,e2=f*(2-f),ep2=e2/(1-e2);
+  const {a,f}=el,k0=0.9996,zona=zonaFija||Math.floor((lon+180)/6)+1,lon0=((zona-1)*6-180+3)*Math.PI/180,phi=lat*Math.PI/180,lam=lon*Math.PI/180-lon0,e2=f*(2-f),ep2=e2/(1-e2);
   const N=a/Math.sqrt(1-e2*Math.sin(phi)**2),T=Math.tan(phi)**2,C=ep2*Math.cos(phi)**2,A=lam*Math.cos(phi);
   const M=a*((1-e2/4-3*e2**2/64-5*e2**3/256)*phi-(3*e2/8+3*e2**2/32+45*e2**3/1024)*Math.sin(2*phi)+(15*e2**2/256+45*e2**3/1024)*Math.sin(4*phi)-(35*e2**3/3072)*Math.sin(6*phi));
   const este=k0*N*(A+(1-T+C)*A**3/6+(5-18*T+T**2+72*C-58*ep2)*A**5/120)+500000;
@@ -211,6 +212,133 @@ const hayUbic=op=>isFinite(parseFloat(op?.ubic_lat))&&isFinite(parseFloat(op?.ub
 const mapaUrl=(lat,lon)=>'https://www.google.com/maps?q='+lat+','+lon;
 const wazeUrl=(lat,lon)=>'https://waze.com/ul?ll='+lat+','+lon+'&navigate=yes';
 const ubicTxt=op=>hayUbic(op)?op.ubic_lat+', '+op.ubic_lon:'';
+// ── Otros formatos de coordenadas (opcionales) ──
+// UTM → lat/lon (inversa), sur=true para hemisferio sur
+function utmALatLon(zona, este, norte, el = ELIP.WGS84, sur = true) {
+  const { a, f } = el, k0 = 0.9996
+  const e2 = f * (2 - f), ep2 = e2 / (1 - e2)
+  const x = este - 500000, y = sur ? norte - 10000000 : norte
+  const mu = (y / k0) / (a * (1 - e2/4 - 3*e2**2/64 - 5*e2**3/256))
+  const e1 = (1 - Math.sqrt(1 - e2)) / (1 + Math.sqrt(1 - e2))
+  const phi1 = mu + (3*e1/2 - 27*e1**3/32) * Math.sin(2*mu) + (21*e1**2/16 - 55*e1**4/32) * Math.sin(4*mu)
+    + (151*e1**3/96) * Math.sin(6*mu) + (1097*e1**4/512) * Math.sin(8*mu)
+  const sp = Math.sin(phi1), N1 = a / Math.sqrt(1 - e2 * sp**2), T1 = Math.tan(phi1)**2, C1 = ep2 * Math.cos(phi1)**2
+  const R1 = a * (1 - e2) / Math.pow(1 - e2 * sp**2, 1.5), D = x / (N1 * k0)
+  const lat = phi1 - (N1 * Math.tan(phi1) / R1) * (D**2/2 - (5 + 3*T1 + 10*C1 - 4*C1**2 - 9*ep2) * D**4/24
+    + (61 + 90*T1 + 298*C1 + 45*T1**2 - 252*ep2 - 3*C1**2) * D**6/720)
+  const lon0 = ((zona - 1) * 6 - 180 + 3) * Math.PI / 180
+  const lon = lon0 + (D - (1 + 2*T1 + C1) * D**3/6 + (5 - 2*C1 + 28*T1 - 3*C1**2 + 8*ep2 + 24*T1**2) * D**5/120) / Math.cos(phi1)
+  return { lat: lat * 180 / Math.PI, lon: lon * 180 / Math.PI }
+}
+// Cambio de datum WGS84 ↔ PSAD56 (3 parámetros geocéntricos, referencial: parámetros NIMA para Chile
+// interpolados por latitud entre el norte (-19°) y el sur (-43°))
+const dxPSAD = lat => { const t = Math.max(0, Math.min(1, (-19 - lat) / 24)); return [-270 - 35*t, 183 + 60*t, -390 - 52*t] }
+const aEcef = (lat, lon, { a, f }) => {
+  const e2 = f * (2 - f), p = lat * Math.PI / 180, l = lon * Math.PI / 180, N = a / Math.sqrt(1 - e2 * Math.sin(p)**2)
+  return [N * Math.cos(p) * Math.cos(l), N * Math.cos(p) * Math.sin(l), N * (1 - e2) * Math.sin(p)]
+}
+const deEcef = ([X, Y, Z], { a, f }) => {
+  const e2 = f * (2 - f), lon = Math.atan2(Y, X), pr = Math.hypot(X, Y)
+  let lat = Math.atan2(Z, pr * (1 - e2))
+  for (let i = 0; i < 8; i++) { const N = a / Math.sqrt(1 - e2 * Math.sin(lat)**2); lat = Math.atan2(Z + e2 * N * Math.sin(lat), pr) }
+  return { lat: lat * 180 / Math.PI, lon: lon * 180 / Math.PI }
+}
+const wgsAPsad = (lat, lon) => { const d = dxPSAD(lat), c = aEcef(lat, lon, ELIP.WGS84); return deEcef([c[0]-d[0], c[1]-d[1], c[2]-d[2]], ELIP.INT24) }
+const psadAWgs = (lat, lon) => { const d = dxPSAD(lat), c = aEcef(lat, lon, ELIP.INT24); return deEcef([c[0]+d[0], c[1]+d[1], c[2]+d[2]], ELIP.WGS84) }
+const utmPsadTxt = (lat, lon) => {
+  lat = parseFloat(lat); lon = parseFloat(lon); if (!isFinite(lat) || !isFinite(lon)) return ''
+  const q = wgsAPsad(lat, lon), u = latLonToUTM(q.lat, q.lon, ELIP.INT24); return u ? `${u.zona}${u.banda} ${u.este} E ${u.norte} N` : ''
+}
+const _gmsParte = (v, pos, neg, modo) => {
+  const h = v < 0 ? neg : pos; v = Math.abs(v); let d = Math.floor(v)
+  if (modo === 'gdm') { let m = Math.round((v - d) * 60 * 1000) / 1000; if (m >= 60) { m = 0; d++ } return `${d}°${m.toFixed(3).padStart(6, '0')}'${h}` }
+  let m = Math.floor((v - d) * 60), s = Math.round(((v - d) * 60 - m) * 60 * 10) / 10
+  if (s >= 60) { s = 0; m++ } if (m >= 60) { m = 0; d++ }
+  return `${d}°${String(m).padStart(2, '0')}'${s.toFixed(1).padStart(4, '0')}"${h}`
+}
+const gmsTxt = (lat, lon) => `${_gmsParte(parseFloat(lat), 'N', 'S', 'gms')} ${_gmsParte(parseFloat(lon), 'E', 'W', 'gms')}`
+const gdmTxt = (lat, lon) => `${_gmsParte(parseFloat(lat), 'N', 'S', 'gdm')} ${_gmsParte(parseFloat(lon), 'E', 'W', 'gdm')}`
+// Lee "35°19'58.8"S 72°25'00.1"W", "35 19.98 S 72 25.002 O", "35.333 S 72.4167 W"…
+function leerGrados(txt) {
+  const re = /(\d+(?:[.,]\d+)?)\s*[°º\s]\s*(?:(\d+(?:[.,]\d+)?)\s*['′\s]\s*)?(?:(\d+(?:[.,]\d+)?)\s*(?:["″]|'')?\s*)?([NSEWOnsewo])/g
+  const v = []; let m
+  while ((m = re.exec(String(txt || '').replace(/,/g, '.'))) && v.length < 2) {
+    const g = parseFloat(m[1]) + (m[2] ? parseFloat(m[2]) / 60 : 0) + (m[3] ? parseFloat(m[3]) / 3600 : 0), h = m[4].toUpperCase()
+    v.push({ h, val: (h === 'S' || h === 'W' || h === 'O') ? -g : g })
+  }
+  if (v.length !== 2) return null
+  const lat = v.find(x => x.h === 'N' || x.h === 'S'), lon = v.find(x => x.h === 'E' || x.h === 'W' || x.h === 'O')
+  if (!lat || !lon || Math.abs(lat.val) > 90 || Math.abs(lon.val) > 180) return null
+  return { lat: lat.val, lon: lon.val }
+}
+
+function OtrosFormatosCoord({ op, setMany }) {
+  const [ent, setEnt] = useState({ datum: 'WGS84', huso: '', este: '', norte: '', gms: '' })
+  const [msg, setMsg] = useState('')
+  const tiene = hayUbic(op)
+  // Huso por defecto: el de la ubicación actual; si no hay, 18 (Maule / sur de Chile)
+  const husoDef = String(tiene ? Math.min(19, Math.max(18, (latLonToUTM(op.ubic_lat, op.ubic_lon) || {}).zona || 18)) : 18)
+  const aplicar = (lat, lon, etiqueta) => {
+    setMany({ ubic_lat: lat.toFixed(6), ubic_lon: lon.toFixed(6), ubic_fuente: 'Manual', ubic_precision: '', ubic_ts: new Date().toISOString() })
+    setMsg(`✅ Coordenadas actualizadas desde ${etiqueta}`)
+  }
+  const desdeUTM = () => {
+    const e = parseFloat(String(ent.este).replace(',', '.')), n = parseFloat(String(ent.norte).replace(',', '.'))
+    if (!isFinite(e) || !isFinite(n) || e < 100000 || e > 900000 || n < 1000000 || n > 10000000) return setMsg('⚠ Revisa Este (100.000–900.000) y Norte (hemisferio sur: 1.000.000–10.000.000)')
+    const huso = parseInt(ent.huso || husoDef)
+    if (ent.datum === 'PSAD56') { const q = utmALatLon(huso, e, n, ELIP.INT24); const w = psadAWgs(q.lat, q.lon); aplicar(w.lat, w.lon, 'UTM PSAD56 (aprox.)') }
+    else { const q = utmALatLon(huso, e, n); aplicar(q.lat, q.lon, 'UTM WGS84') }
+  }
+  const desdeGMS = () => {
+    const r = leerGrados(ent.gms)
+    if (!r) return setMsg('⚠ Formato no reconocido. Ejemplo: 35°19\'58.8"S 72°25\'00.1"W')
+    aplicar(r.lat, r.lon, 'grados/minutos/segundos')
+  }
+  const copiar = async t => { try { await navigator.clipboard.writeText(t); setMsg('📋 Copiado: ' + t) } catch { setMsg('No se pudo copiar') } }
+  const fila = (nombre, valor) => (
+    <div style={{display:'flex',gap:8,alignItems:'center',padding:'3px 0',borderBottom:'1px dashed #e2e8f0'}}>
+      <span style={{width:150,color:'#64748b',flexShrink:0}}>{nombre}</span>
+      <b style={{flex:1,wordBreak:'break-word'}}>{valor}</b>
+      <button onClick={()=>copiar(valor)} title="Copiar" style={{border:'none',background:'none',cursor:'pointer',fontSize:13}}>📋</button>
+    </div>
+  )
+  const inp2 = { padding:'5px 8px', border:'1px solid #cbd5e1', borderRadius:5, fontSize:12, width:'100%', boxSizing:'border-box' }
+  return (
+    <details style={{marginTop:8,fontSize:12,border:'1px solid #e2e8f0',borderRadius:6,padding:'6px 10px',background:'#fff'}}>
+      <summary style={{cursor:'pointer',fontWeight:700,color:'#0369a1'}}>🔁 Otros formatos de coordenadas (opcional)</summary>
+      <div style={{marginTop:8}}>
+        {tiene ? (<>
+          {fila('Decimal WGS84', `${op.ubic_lat}, ${op.ubic_lon}`)}
+          {fila('Grados-min-seg', gmsTxt(op.ubic_lat, op.ubic_lon))}
+          {fila('Grados-min decimal', gdmTxt(op.ubic_lat, op.ubic_lon))}
+          {fila('UTM WGS84 / SIRGAS', utmTxt(op.ubic_lat, op.ubic_lon))}
+          {fila('UTM PSAD56 (aprox.)', utmPsadTxt(op.ubic_lat, op.ubic_lon))}
+          <div style={{fontSize:10,color:'#94a3b8',marginTop:3}}>WGS84 y SIRGAS-Chile coinciden a efectos operativos. PSAD56 (cartografía antigua) es referencial: puede diferir algunos metros.</div>
+        </>) : <div style={{color:'#64748b'}}>Ingresa o marca una ubicación para ver las conversiones.</div>}
+
+        <div style={{marginTop:10,fontWeight:700,color:'#334155'}}>Ingresar desde otro formato</div>
+        <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:6,alignItems:'end',marginTop:4}}>
+          <div><div style={{fontSize:10,color:'#64748b'}}>Datum</div>
+            <select style={inp2} value={ent.datum} onChange={e=>setEnt({...ent,datum:e.target.value})}><option>WGS84</option><option>PSAD56</option></select></div>
+          <div><div style={{fontSize:10,color:'#64748b'}}>Huso</div>
+            <select style={inp2} value={ent.huso || husoDef} onChange={e=>setEnt({...ent,huso:e.target.value})}><option>18</option><option>19</option></select></div>
+          <div><div style={{fontSize:10,color:'#64748b'}}>Este (m)</div>
+            <input style={inp2} inputMode="decimal" value={ent.este} placeholder="737000" onChange={e=>setEnt({...ent,este:e.target.value})}/></div>
+          <div><div style={{fontSize:10,color:'#64748b'}}>Norte (m)</div>
+            <input style={inp2} inputMode="decimal" value={ent.norte} placeholder="6089000" onChange={e=>setEnt({...ent,norte:e.target.value})}/></div>
+          <button onClick={desdeUTM} style={{gridColumn:'span 2',padding:'6px 10px',background:'#0369a1',color:'#fff',border:'none',borderRadius:5,cursor:'pointer',fontWeight:700,fontSize:12,height:28}}>Usar UTM</button>
+        </div>
+        <div style={{display:'flex',gap:6,alignItems:'end',marginTop:8}}>
+          <div style={{flex:1}}><div style={{fontSize:10,color:'#64748b'}}>Grados / minutos / segundos</div>
+            <input style={inp2} value={ent.gms} placeholder={`35°19'58.8"S 72°25'00.1"W`} onChange={e=>setEnt({...ent,gms:e.target.value})}/></div>
+          <button onClick={desdeGMS} style={{padding:'6px 10px',background:'#0369a1',color:'#fff',border:'none',borderRadius:5,cursor:'pointer',fontWeight:700,fontSize:12,height:28}}>Usar GMS</button>
+        </div>
+        {msg && <div style={{marginTop:6,fontSize:11,color:msg.startsWith('⚠')?'#b45309':'#15803d'}}>{msg}</div>}
+      </div>
+    </details>
+  )
+}
+
 // Tiempo transcurrido entre dos fecha-hora ("2 h 15 min")
 function duracionTxt(f1,h1,f2,h2){if(!f1||!h1||!f2||!h2)return '';const m=Math.round((new Date(f2+'T'+h2)-new Date(f1+'T'+h1))/60000);if(!isFinite(m)||m<0)return '';const hh=Math.floor(m/60),mm=m%60;return hh?hh+' h '+mm+' min':mm+' min'}
 // Ubicación actual del dispositivo (GPS)
@@ -272,9 +400,9 @@ const RECURSOS_TIPOS=[
   {icon:'PC',label:'Puesto de Comando',shape:'pc',color:'#f97316',cat:'inst'},
   {icon:'E',label:'Área de Espera',shape:'are',color:'#eab308',cat:'inst'},
   {icon:'PAP',label:'PAP/Abastec.',shape:'pap',color:'#eab308',cat:'inst'},
-  {icon:'H',label:'Helipunto',shape:'inst',sym:'H',color:'#eab308',cat:'inst'},
-  {icon:'HB',label:'Helibase',shape:'inst',sym:'HB',color:'#eab308',cat:'inst'},
-  {icon:'CAM',label:'Campamento',shape:'inst',sym:'CAM',color:'#eab308',cat:'inst'},
+  {icon:'H1',label:'Helipunto',shape:'inst',sym:'H1',color:'#eab308',cat:'inst'},
+  {icon:'H',label:'Helibase',shape:'inst',sym:'H',color:'#eab308',cat:'inst'},
+  {icon:'C',label:'Campamento',shape:'inst',sym:'C',color:'#eab308',cat:'inst'},
   {icon:'B',label:'Base',shape:'inst',sym:'B',color:'#eab308',cat:'inst'},
   {icon:'ACV',label:'ACV',shape:'inst',sym:'ACV',color:'#eab308',cat:'inst'},
 ];
@@ -284,7 +412,8 @@ const iconoCroquis=r=>r.shape==='pc'?'🟧':['are','pap','inst'].includes(r.shap
 // Color de un elemento del croquis: instalaciones en amarillo (PC en naranja); el resto, el de su tipo
 const colorCroquis=r=>r.shape==='pc'?'#f97316':['are','pap','inst'].includes(r.shape)?'#eab308':(r.color||'#64748b');
 // Letras negras dentro del círculo de cada instalación
-const letrasInst=r=>r.shape==='are'?'E':r.shape==='pap'?'PAP':(r.sym==='⛺'?'CAM':(r.sym||''));
+const LETRAS_INSTALACION={'Puesto de Comando':'PC','Área de Espera':'E','ACV':'ACV','Campamento':'C','Helipunto':'H1','Helibase':'H','Base':'B'};
+const letrasInst=r=>r.shape==='pap'?'PAP':r.shape==='are'?'E':(LETRAS_INSTALACION[r.tipo]||r.sym||'');
 const PASOS=[
   {icon:'🔥',label:'Incidente'},
   {icon:'⚔️',label:'Estrategias'},
@@ -960,7 +1089,7 @@ function App(){
 
   if(!op)return<div id="app">
     {toast&&<div className="toast">{toast}</div>}
-    <div className="hdr"><div style={{flex:1,minWidth:0}}><div className="sub">PRIMER RESPONDEDOR FORESTAL · v7 (21-nov)</div><h1 style={{fontSize:'1rem',whiteSpace:'normal',lineHeight:1.15}}>🧯 EBF Operaciones</h1></div><div className="hdr-actions">{!esAppInstalada()&&<button className="hdr-btn" onClick={pantallaCompleta} title="Pantalla completa (oculta la barra del navegador)">⛶</button>}{canInstall&&!esAppInstalada()&&<button className="hdr-btn" onClick={instalar} title="Instalar como app">📲</button>}<button className="hdr-btn" onClick={actualizar} title="Actualizar la pantalla">🔄</button><button className="hdr-btn" onClick={exportarRespaldo} title="Guardar respaldo">📤</button><label className="hdr-btn" style={{cursor:'pointer'}} title="Restaurar respaldo">📥<input type="file" accept=".json,application/json" style={{display:'none'}} onChange={e=>{const f=e.target.files[0];if(f)importarRespaldo(f,n=>{dbLoadOps().then(setOps);showToast(n<0?'⚠️ Archivo no válido':'📥 '+n+' operación(es) restauradas')});e.target.value=''}}/></label><button className="hdr-btn" onClick={nueva}>+ Nueva</button></div></div>
+    <div className="hdr"><div style={{flex:1,minWidth:0}}><div className="sub">PRIMER RESPONDEDOR FORESTAL · v9 (30-dic)</div><h1 style={{fontSize:'1rem',whiteSpace:'normal',lineHeight:1.15}}>🧯 EBF Operaciones</h1></div><div className="hdr-actions">{!esAppInstalada()&&<button className="hdr-btn" onClick={pantallaCompleta} title="Pantalla completa (oculta la barra del navegador)">⛶</button>}{canInstall&&!esAppInstalada()&&<button className="hdr-btn" onClick={instalar} title="Instalar como app">📲</button>}<button className="hdr-btn" onClick={actualizar} title="Actualizar la pantalla">🔄</button><button className="hdr-btn" onClick={exportarRespaldo} title="Guardar respaldo">📤</button><label className="hdr-btn" style={{cursor:'pointer'}} title="Restaurar respaldo">📥<input type="file" accept=".json,application/json" style={{display:'none'}} onChange={e=>{const f=e.target.files[0];if(f)importarRespaldo(f,n=>{dbLoadOps().then(setOps);showToast(n<0?'⚠️ Archivo no válido':'📥 '+n+' operación(es) restauradas')});e.target.value=''}}/></label><button className="hdr-btn" onClick={nueva}>+ Nueva</button></div></div>
     <div className="scroll">
       {ops.length===0?<div className="empty"><div style={{fontSize:'3rem',marginBottom:12}}>🔥</div><p>Sin operaciones</p><p style={{fontSize:'.8rem',marginTop:6}}>Toca "+ Nueva" para comenzar</p></div>
       :ops.map(o=><div key={o.id} className={'op-item '+(o.estado==='cerrada'?'cerrada':'')}>
@@ -1003,6 +1132,7 @@ function App(){
       <div style={{fontSize:'.72rem',color:'#64748b'}}>👆 Toca el mapa o arrastra el pin para ajustar el punto</div>
       <div className="row2"><Fld label="Latitud"><input {...inp} inputMode="decimal" value={op.ubic_lat||''} placeholder="-35.333000" onChange={e=>setMany({ubic_lat:e.target.value,ubic_fuente:'Manual',ubic_precision:'',ubic_ts:new Date().toISOString()})}/></Fld><Fld label="Longitud"><input {...inp} inputMode="decimal" value={op.ubic_lon||''} placeholder="-72.416700" onChange={e=>setMany({ubic_lon:e.target.value,ubic_fuente:'Manual',ubic_precision:'',ubic_ts:new Date().toISOString()})}/></Fld></div>
       {hayUbic(op)&&<div style={{fontSize:'.8rem',lineHeight:1.7}}><div>🧭 UTM WGS84: <b>{utmTxt(op.ubic_lat,op.ubic_lon)}</b></div><div style={{color:'#64748b'}}>{op.ubic_fuente==='GPS'?'📡 GPS · precisión ±'+op.ubic_precision+' m':op.ubic_fuente==='Mapa'?'👆 Marcada en el mapa':'✏️ Ingresada a mano'}</div><div><a className="lnk" href={mapaUrl(op.ubic_lat,op.ubic_lon)} target="_blank" rel="noreferrer">🗺 Abrir en Google Maps</a> · <a className="lnk" href={wazeUrl(op.ubic_lat,op.ubic_lon)} target="_blank" rel="noreferrer">🚗 Waze</a></div></div>}
+      <OtrosFormatosCoord op={op} setMany={setMany}/>
       <Fld label="🛣️ Cómo llegar / referencia"><input {...inp} value={op.ubic_ref||''} onChange={e=>s('ubic_ref',e.target.value)} placeholder="Camino a Putú km 12, portón verde…"/></Fld>
     </Sec>
     <Sec title="A · 🔥 Tipo de Incendio" color="fire"><div className="cb-wrap">{TIPOS_INCENDIO.map(v=><CB key={v} label={ico(v)} checked={op.tipo_iiff.includes(v)} onChange={()=>s('tipo_iiff',toggle(op.tipo_iiff,v))} color="#16a34a"/>)}</div></Sec>
