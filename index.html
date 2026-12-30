@@ -134,6 +134,7 @@ input[type=range]{-webkit-appearance:auto;appearance:auto;padding:0;border:none;
 input[type=range]:focus{outline:none}
 .mapa{height:260px;border-radius:8px;border:1.5px solid var(--fog);overflow:hidden;background:#e2e8f0;position:relative;z-index:0;isolation:isolate}
 .leaflet-container{font:inherit}
+.vtx{width:20px;height:20px;border-radius:50%;background:#fff;border:3px solid #dc2626;box-sizing:border-box;box-shadow:0 1px 4px rgba(0,0,0,.55)}
 .pin{font-size:30px;line-height:30px;text-shadow:0 2px 4px rgba(0,0,0,.45)}
 .lnk{color:#1d4ed8;font-weight:700;text-decoration:none;font-size:.82rem}
 .sector-t{font-size:.66rem;font-weight:800;color:#475569;text-transform:uppercase;letter-spacing:.4px;margin:2px 0}
@@ -531,8 +532,213 @@ function PctSlider({value,onChange,color='#16a34a',label='Porcentaje'}){
   </div>
 }
 // Mapa para marcar el punto del incidente: se toca el mapa o se arrastra el pin
-function MapaUbicacion({lat,lon,onPick}){
-  const ref=useRef(null),mapRef=useRef(null),pinRef=useRef(null);
+// ── MEDICIÓN DE SUPERFICIE (m² y hectáreas) ───────────────────────────────
+const _RAD=Math.PI/180;
+const fmtN=(n,d=0)=>Number(n).toLocaleString('es-CL',{minimumFractionDigits:d,maximumFractionDigits:d});
+const medHaTxt=m2=>{const h=m2/10000;return fmtN(h,h<0.1?3:2)};
+const medTxt=m=>m&&m.area_m2>0?`${fmtN(m.area_m2)} m² (${medHaTxt(m.area_m2)} ha)`:'';
+const distM=(a,b)=>{const R=6371008.8,dl=(b[0]-a[0])*_RAD,dn=(b[1]-a[1])*_RAD,x=Math.sin(dl/2)**2+Math.cos(a[0]*_RAD)*Math.cos(b[0]*_RAD)*Math.sin(dn/2)**2;return 2*R*Math.asin(Math.sqrt(x))};
+// Plano tangente local sobre el elipsoide WGS84 (error despreciable para áreas de hasta varios km)
+function medGeom(pts){
+  const n=pts.length;if(n<3)return null;
+  const lat0=pts.reduce((a,p)=>a+p[0],0)/n,lon0=pts.reduce((a,p)=>a+p[1],0)/n;
+  const e2=0.00669437999014,sn=Math.sin(lat0*_RAD),w=Math.sqrt(1-e2*sn*sn);
+  const N=6378137/w,M=6378137*(1-e2)/(w*w*w),cl=Math.cos(lat0*_RAD);
+  const xy=pts.map(p=>[(p[1]-lon0)*_RAD*N*cl,(p[0]-lat0)*_RAD*M]);
+  let A=0,P=0;
+  for(let i=0;i<n;i++){const j=(i+1)%n;A+=xy[i][0]*xy[j][1]-xy[j][0]*xy[i][1];P+=Math.hypot(xy[j][0]-xy[i][0],xy[j][1]-xy[i][1])}
+  const ccw=(a,b,c)=>(c[1]-a[1])*(b[0]-a[0])>(b[1]-a[1])*(c[0]-a[0]);
+  const cruz=(a,b,c,d)=>ccw(a,c,d)!==ccw(b,c,d)&&ccw(a,b,c)!==ccw(a,b,d);
+  let x=false;
+  for(let i=0;i<n&&!x;i++)for(let j=i+2;j<n;j++){if(i===0&&j===n-1)continue;if(cruz(xy[i],xy[(i+1)%n],xy[j],xy[(j+1)%n])){x=true;break}}
+  return{area_m2:Math.abs(A)/2,perim_m:P,lat:lat0,lon:lon0,cruza:x}
+}
+const medMetodo=m=>m.modo==='recorrer'?'Recorrido GPS'+(m.prec?' (±'+Math.round(m.prec)+' m)':''):'Dibujado en el mapa';
+// Imagen con mapa de fondo, contorno y datos (mapa base OpenStreetMap; si no hay conexión se usa fondo liso)
+async function medGenerarImagen(m,op,fmt='image/jpeg'){
+  const W=800,HB=64,HM=480,HF=88,H=HB+HM+HF,pts=m.pts;
+  const c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d');
+  let la1=90,la2=-90,lo1=180,lo2=-180;
+  pts.forEach(p=>{la1=Math.min(la1,p[0]);la2=Math.max(la2,p[0]);lo1=Math.min(lo1,p[1]);lo2=Math.max(lo2,p[1])});
+  const mx=(lon,z)=>(lon+180)/360*256*Math.pow(2,z);
+  const my=(lat,z)=>{const s=Math.sin(lat*_RAD);return(0.5-Math.log((1+s)/(1-s))/(4*Math.PI))*256*Math.pow(2,z)};
+  let z=19;while(z>3&&((mx(lo2,z)-mx(lo1,z))>W*.7||(my(la1,z)-my(la2,z))>HM*.7))z--;
+  const ox=(mx(lo1,z)+mx(lo2,z))/2-W/2,oy=(my(la1,z)+my(la2,z))/2-HM/2;
+  const P=p=>[mx(p[1],z)-ox,my(p[0],z)-oy+HB];
+  x.fillStyle='#e8ecef';x.fillRect(0,HB,W,HM);
+  const nt=Math.pow(2,z),jobs=[];
+  for(let tx=Math.floor(ox/256);tx<=Math.floor((ox+W)/256);tx++)for(let ty=Math.floor(oy/256);ty<=Math.floor((oy+HM)/256);ty++){
+    if(ty<0||ty>=nt)continue;
+    jobs.push(new Promise(res=>{const im=new Image();im.crossOrigin='anonymous';const to=setTimeout(()=>res(null),7000);
+      im.onload=()=>{clearTimeout(to);res({im,tx,ty})};im.onerror=()=>{clearTimeout(to);res(null)};
+      im.src=`https://tile.openstreetmap.org/${z}/${((tx%nt)+nt)%nt}/${ty}.png`}));
+  }
+  const got=(await Promise.all(jobs)).filter(Boolean);
+  x.save();x.beginPath();x.rect(0,HB,W,HM);x.clip();
+  got.forEach(t=>x.drawImage(t.im,t.tx*256-ox,t.ty*256-oy+HB));
+  if(!got.length){x.strokeStyle='#d4d9dd';x.lineWidth=1;for(let i=0;i<W;i+=40){x.beginPath();x.moveTo(i,HB);x.lineTo(i,HB+HM);x.stroke()}for(let j=0;j<HM;j+=40){x.beginPath();x.moveTo(0,HB+j);x.lineTo(W,HB+j);x.stroke()}}
+  x.beginPath();pts.forEach((p,i)=>{const q=P(p);i?x.lineTo(q[0],q[1]):x.moveTo(q[0],q[1])});x.closePath();
+  x.fillStyle='rgba(220,38,38,.28)';x.fill();x.strokeStyle='#dc2626';x.lineWidth=3;x.lineJoin='round';x.stroke();
+  if(pts.length<=80)pts.forEach(p=>{const q=P(p);x.beginPath();x.arc(q[0],q[1],4.5,0,7);x.fillStyle='#fff';x.fill();x.lineWidth=2;x.strokeStyle='#dc2626';x.stroke()});
+  const qc=P([m.lat,m.lon]);
+  if(mx(lo2,z)-mx(lo1,z)>120){x.font='bold 20px Arial';x.textAlign='center';x.textBaseline='middle';const t=medHaTxt(m.area_m2)+' ha';x.lineWidth=5;x.strokeStyle='#fff';x.strokeText(t,qc[0],qc[1]);x.fillStyle='#991b1b';x.fillText(t,qc[0],qc[1])}
+  // norte
+  x.fillStyle='rgba(255,255,255,.9)';x.beginPath();x.arc(W-34,HB+34,22,0,7);x.fill();
+  x.fillStyle='#111';x.beginPath();x.moveTo(W-34,HB+16);x.lineTo(W-28,HB+36);x.lineTo(W-40,HB+36);x.closePath();x.fill();
+  x.font='bold 13px Arial';x.textAlign='center';x.textBaseline='alphabetic';x.fillText('N',W-34,HB+51);
+  // escala
+  const mpp=156543.03392*Math.cos(m.lat*_RAD)/Math.pow(2,z);let L=1;
+  [1,2,5,10,20,50,100,200,500,1000,2000,5000,10000,20000,50000].forEach(v=>{if(v/mpp<=170)L=v});
+  const lp=L/mpp,sx=14,sy=HB+HM-14;
+  x.fillStyle='rgba(255,255,255,.9)';x.fillRect(sx-6,sy-30,lp+12,36);
+  x.strokeStyle='#111';x.lineWidth=2;x.beginPath();x.moveTo(sx,sy-8);x.lineTo(sx,sy);x.lineTo(sx+lp,sy);x.lineTo(sx+lp,sy-8);x.stroke();
+  x.fillStyle='#111';x.font='bold 12px Arial';x.textAlign='left';x.fillText(L>=1000?(L/1000)+' km':L+' m',sx,sy-14);
+  if(got.length){x.font='10px Arial';x.textAlign='right';const a='© OpenStreetMap';const aw=x.measureText(a).width;x.fillStyle='rgba(255,255,255,.85)';x.fillRect(W-aw-10,HB+HM-16,aw+10,16);x.fillStyle='#333';x.fillText(a,W-5,HB+HM-4)}
+  x.restore();
+  // cabecera
+  x.fillStyle='#b91c1c';x.fillRect(0,0,W,HB);x.fillStyle='#fff';x.textAlign='left';x.textBaseline='alphabetic';
+  x.font='bold 22px Arial';x.fillText('MEDICIÓN DE SUPERFICIE',16,30);
+  const fh=new Date(m.ts||Date.now()),fs=fh.toLocaleDateString('es-CL')+' '+fh.toTimeString().slice(0,5)+' h';
+  x.font='14px Arial';x.fillText(((op&&op.nombre)||'Incidente')+(op&&op.numero?' · N° '+op.numero:'')+' · '+fs,16,52);
+  // pie con datos
+  x.fillStyle='#0f172a';x.fillRect(0,HB+HM,W,HF);
+  x.font='bold 32px Arial';x.fillStyle='#fff';const t1=fmtN(m.area_m2)+' m²';x.fillText(t1,16,HB+HM+38);
+  x.fillStyle='#fbbf24';x.fillText(medHaTxt(m.area_m2)+' ha',16+x.measureText(t1).width+26,HB+HM+38);
+  x.font='14px Arial';x.fillStyle='#cbd5e1';
+  x.fillText('Perímetro '+fmtN(m.perim_m)+' m · '+pts.length+' vértices · '+medMetodo(m)+(m.cruza?' · contorno con cruces':''),16,HB+HM+62);
+  x.font='12px Arial';x.fillStyle='#94a3b8';
+  x.fillText('Centro '+m.lat.toFixed(6)+', '+m.lon.toFixed(6)+' · UTM WGS84 '+utmTxt(m.lat,m.lon),16,HB+HM+80);
+  return c.toDataURL(fmt,.8)
+}
+// Mapa de ubicación + herramienta de medición
+function MapaMedicion({op,onPick,onSaveMed,onUsar}){
+  const base=op.medicion||null;
+  const[pts,setPts]=useState((base&&base.pts)||[]);
+  const[modo,setModo]=useState(null);
+  const[met,setMet]=useState((base&&base.modo)||'dibujar');
+  const[abierto,setAbierto]=useState(!!(base&&base.pts&&base.pts.length));
+  const[gps,setGps]=useState(null);
+  const[img,setImg]=useState((base&&base.img)||'');
+  const[gen,setGen]=useState(false);
+  const[fit,setFit]=useState(0);
+  const ptsRef=useRef(pts);ptsRef.current=pts;
+  const watchRef=useRef(null),accRef=useRef((base&&base.prec)?[base.prec]:[]),wakeRef=useRef(null);
+  const geom=medGeom(pts);
+  const armar=(p,m,im)=>{const g=medGeom(p);if(!g)return p.length?{pts:p,modo:m,area_m2:0}:null;
+    const ac=accRef.current;return{pts:p,modo:m,area_m2:g.area_m2,perim_m:g.perim_m,lat:g.lat,lon:g.lon,cruza:g.cruza,
+      prec:m==='recorrer'&&ac.length?ac.reduce((a,b)=>a+b,0)/ac.length:0,ts:new Date().toISOString(),img:im||''}};
+  const guardar=(p,m,im)=>onSaveMed(armar(p,m,im));
+  const guardarRef=useRef(guardar);guardarRef.current=guardar;
+  const metRef=useRef(met);metRef.current=met;
+  const detener=()=>{if(watchRef.current!=null){navigator.geolocation.clearWatch(watchRef.current);watchRef.current=null}
+    if(wakeRef.current){try{wakeRef.current.release()}catch(e){}wakeRef.current=null}};
+  useEffect(()=>{
+    const t=setInterval(()=>{if(watchRef.current!=null)guardarRef.current(ptsRef.current,'recorrer','')},10000);
+    return()=>{clearInterval(t);if(watchRef.current!=null){guardarRef.current(ptsRef.current,'recorrer','');detener()}};
+  },[]);
+  const cambio=p=>{setPts(p);setImg('')};
+  const addPt=(la,lo)=>cambio([...ptsRef.current,[la,lo]]);
+  const movePt=(i,la,lo)=>{const p=ptsRef.current.map((q,j)=>j===i?[la,lo]:q);cambio(p);guardar(p,'dibujar','')};
+  const elegir=m=>{
+    if(ptsRef.current.length&&!confirm('Ya hay un contorno medido. ¿Reemplazarlo por uno nuevo?'))return;
+    detener();cambio([]);accRef.current=[];onSaveMed(null);setMet(m);setModo(m);setGps(null);
+    if(m==='recorrer')comenzarGPS()
+  };
+  const comenzarGPS=async()=>{
+    if(!navigator.geolocation){alert('Este dispositivo no tiene GPS disponible');return}
+    setModo('recorrer');setMet('recorrer');
+    try{if(navigator.wakeLock)wakeRef.current=await navigator.wakeLock.request('screen')}catch(e){}
+    watchRef.current=navigator.geolocation.watchPosition(pos=>{
+      const{latitude:la,longitude:lo,accuracy:ac}=pos.coords;setGps({acc:ac,activo:true});
+      if(ac>25)return;
+      const p=ptsRef.current,last=p[p.length-1];
+      if(last&&distM(last,[la,lo])<3)return;
+      accRef.current.push(ac);cambio([...p,[la,lo]]);
+    },err=>{setGps({err:err.code===1?'Permiso de ubicación denegado':'Sin señal GPS',activo:false})},{enableHighAccuracy:true,maximumAge:0,timeout:30000});
+  };
+  const pausar=()=>{detener();setGps(g=>({...(g||{}),activo:false}));guardar(ptsRef.current,'recorrer','')};
+  const terminar=async()=>{
+    detener();setModo(null);
+    const p=ptsRef.current;
+    if(p.length<3){alert('Se necesitan al menos 3 puntos para calcular el área');setModo(met);return}
+    const m=armar(p,metRef.current,'');setGen(true);
+    try{const im=await medGenerarImagen(m,op,'image/jpeg');setImg(im);guardar(p,metRef.current,im);setFit(f=>f+1)}
+    catch(e){guardar(p,metRef.current,'')}finally{setGen(false)}
+  };
+  const quitarUltimo=()=>{const p=ptsRef.current.slice(0,-1);cambio(p);guardar(p,metRef.current,'')};
+  const borrar=()=>{if(!confirm('¿Borrar la medición?'))return;detener();setModo(null);cambio([]);accRef.current=[];setGps(null);onSaveMed(null)};
+  const entregar=async()=>{
+    const m=armar(ptsRef.current,metRef.current,'');if(!m||!m.area_m2)return;setGen(true);
+    try{
+      const d=await medGenerarImagen(m,op,'image/png'),blob=await(await fetch(d)).blob();
+      const nombre='Medicion_superficie_'+(op.nombre||'incidente').replace(/[^a-zA-Z0-9_-]+/g,'_')+'_'+(op.fecha||'')+'.png';
+      const file=new File([blob],nombre,{type:'image/png'});
+      if(navigator.canShare&&navigator.canShare({files:[file]})){try{await navigator.share({files:[file],title:'Medición de superficie'})}catch(e){if(e&&e.name!=='AbortError')throw e}}
+      else{const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=nombre;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000)}
+    }catch(e){alert('No se pudo generar la imagen')}finally{setGen(false)}
+  };
+  const usar=(campo,rot)=>{if(!geom)return;const v=String(Math.round(geom.area_m2));
+    if(op[campo]&&!confirm('Reemplazar la '+rot+' actual ('+op[campo]+' m²) por '+v+' m²?'))return;onUsar(campo,v)};
+  const bt=(bg,dis)=>({padding:'8px 10px',background:bg,color:'#fff',border:'none',borderRadius:6,cursor:'pointer',fontWeight:700,fontSize:'.78rem',opacity:dis?.5:1});
+  const medActual=geom?{pts,modo:met,...geom,prec:accRef.current.length?accRef.current.reduce((a,b)=>a+b,0)/accRef.current.length:0}:null;
+  return<div>
+    <MapaUbicacion lat={op.ubic_lat} lon={op.ubic_lon} onPick={onPick} medPts={pts} medModo={modo} onMedAdd={addPt} onMedMove={movePt} medFit={fit}/>
+    <button onClick={()=>setAbierto(a=>!a)} style={{marginTop:6,width:'100%',padding:'8px',background:abierto?'#7f1d1d':'#b91c1c',color:'#fff',border:'none',borderRadius:6,cursor:'pointer',fontWeight:700,fontSize:'.82rem'}}>
+      📐 Medir superficie {geom?'· '+medTxt(geom):''} {abierto?'▴':'▾'}
+    </button>
+    {abierto&&<div style={{border:'1.5px solid #fecaca',borderRadius:8,padding:8,marginTop:6,background:'#fff7f7',display:'grid',gap:7}}>
+      {!modo&&<div style={{display:'flex',gap:6,flexWrap:'wrap'}}>
+        <button style={{...bt('#2563eb'),flex:1}} onClick={()=>elegir('dibujar')}>✏️ Dibujar en el mapa</button>
+        <button style={{...bt('#16a34a'),flex:1}} onClick={()=>elegir('recorrer')}>🚶 Recorrer el área (GPS)</button>
+      </div>}
+      {modo==='dibujar'&&<div style={{display:'grid',gap:6}}>
+        <div style={{fontSize:'.76rem',color:'#7f1d1d'}}>👆 Toca el mapa para marcar cada vértice del contorno (en orden). Arrastra un punto para corregirlo. Puntos: <b>{pts.length}</b></div>
+        <div style={{display:'flex',gap:6,flexWrap:'wrap'}}>
+          <button style={bt('#475569',!pts.length)} disabled={!pts.length} onClick={quitarUltimo}>↶ Deshacer</button>
+          <button style={bt('#dc2626')} onClick={borrar}>🗑 Borrar</button>
+          <button style={{...bt('#16a34a',pts.length<3),flex:1}} disabled={pts.length<3} onClick={terminar}>✓ Terminar y calcular</button>
+        </div>
+      </div>}
+      {modo==='recorrer'&&<div style={{display:'grid',gap:6}}>
+        <div style={{fontSize:'.76rem',color:'#14532d'}}>🚶 Camina por el <b>borde</b> del área, dando la vuelta completa. Se registra un punto cada 3 m aprox. (solo con precisión ≤ 25 m). Puntos: <b>{pts.length}</b>
+          {gps&&gps.err?<span style={{color:'#b91c1c'}}> · {gps.err}</span>:gps&&gps.acc!=null?<span> · precisión ±{Math.round(gps.acc)} m {gps.acc>25?'(esperando mejor señal)':''}</span>:' · buscando señal…'}</div>
+        <div style={{display:'flex',gap:6,flexWrap:'wrap'}}>
+          {watchRef.current!=null
+            ?<button style={bt('#d97706')} onClick={pausar}>⏸ Pausar</button>
+            :<button style={bt('#2563eb')} onClick={comenzarGPS}>▶ Continuar</button>}
+          <button style={bt('#475569',!pts.length)} disabled={!pts.length} onClick={quitarUltimo}>↶ Quitar último</button>
+          <button style={bt('#dc2626')} onClick={borrar}>🗑 Borrar</button>
+          <button style={{...bt('#16a34a',pts.length<3),flex:1}} disabled={pts.length<3} onClick={terminar}>✓ Terminar (cerrar área)</button>
+        </div>
+      </div>}
+      {geom&&!modo&&<div style={{background:'#fff',border:'1px solid #fecaca',borderRadius:8,padding:8,display:'grid',gap:6}}>
+        <div style={{display:'flex',gap:14,alignItems:'baseline',flexWrap:'wrap'}}>
+          <span style={{fontSize:'1.35rem',fontWeight:900,color:'#b91c1c'}}>{fmtN(geom.area_m2)} m²</span>
+          <span style={{fontSize:'1.1rem',fontWeight:800,color:'#b45309'}}>{medHaTxt(geom.area_m2)} ha</span>
+        </div>
+        <div style={{fontSize:'.76rem',color:'#475569'}}>Perímetro {fmtN(geom.perim_m)} m · {pts.length} vértices · {medMetodo({modo:met,prec:medActual&&medActual.prec})}</div>
+        {geom.cruza&&<div style={{fontSize:'.74rem',color:'#b91c1c',fontWeight:700}}>⚠ El contorno se cruza a sí mismo: el área puede no ser correcta. Corrige los puntos o vuelve a medir.</div>}
+        {img&&<img src={img} alt="Medición" style={{width:'100%',maxWidth:520,borderRadius:6,border:'1px solid #e2e8f0'}}/>}
+        {gen&&<div style={{fontSize:'.76rem',color:'#64748b'}}>⏳ Generando imagen…</div>}
+        <div style={{display:'flex',gap:6,flexWrap:'wrap'}}>
+          <button style={bt('#0369a1',gen)} disabled={gen} onClick={entregar}>🖼 Imagen: compartir / guardar</button>
+          {!img&&<button style={bt('#7c3aed',gen)} disabled={gen} onClick={terminar}>↻ Generar imagen para el informe</button>}
+          <button style={bt('#2563eb')} onClick={()=>{setModo('dibujar');setMet('dibujar')}}>✏️ Editar puntos</button>
+          <button style={bt('#dc2626')} onClick={borrar}>🗑 Borrar</button>
+        </div>
+        <div style={{display:'flex',gap:6,flexWrap:'wrap'}}>
+          <button style={bt('#b45309')} onClick={()=>usar('superficie_ini','superficie inicial')}>Usar como Sup. inicial (E)</button>
+          <button style={bt('#0f766e')} onClick={()=>usar('superficie_fin','superficie final')}>Usar como Sup. final (M)</button>
+        </div>
+        <div style={{fontSize:'.68rem',color:'#94a3b8'}}>La medición y su imagen se incluyen automáticamente en el PDF, correo y WhatsApp.</div>
+      </div>}
+    </div>}
+  </div>
+}
+function MapaUbicacion({lat,lon,onPick,medPts=[],medModo=null,onMedAdd,onMedMove,medFit=0}){
+  const ref=useRef(null),mapRef=useRef(null),pinRef=useRef(null),medLayerRef=useRef(null);
+  const modoRef=useRef(medModo),addRef=useRef(onMedAdd),moveRef=useRef(onMedMove);
+  modoRef.current=medModo;addRef.current=onMedAdd;moveRef.current=onMedMove;
   const tiene=isFinite(parseFloat(lat))&&isFinite(parseFloat(lon));
   const hayLeaflet=typeof window!=='undefined'&&!!window.L;
   useEffect(()=>{
@@ -541,7 +747,10 @@ function MapaUbicacion({lat,lon,onPick}){
     if(!mapRef.current){
       const m=L.map(ref.current).setView(tiene?[parseFloat(lat),parseFloat(lon)]:[-35.43,-72.4],tiene?16:9);
       L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(m);
-      m.on('click',e=>onPick(e.latlng.lat,e.latlng.lng));
+      m.on('click',e=>{
+        if(modoRef.current==='dibujar'){addRef.current&&addRef.current(e.latlng.lat,e.latlng.lng);return}
+        if(modoRef.current==='recorrer')return;
+        onPick(e.latlng.lat,e.latlng.lng)});
       mapRef.current=m;setTimeout(()=>m.invalidateSize(),200);
     }
     const m=mapRef.current;
@@ -554,7 +763,27 @@ function MapaUbicacion({lat,lon,onPick}){
       m.setView(p,Math.max(m.getZoom(),15));
     }
   },[lat,lon]);
-  useEffect(()=>()=>{if(mapRef.current){mapRef.current.remove();mapRef.current=null;pinRef.current=null}},[]);
+  // Capa de medición: contorno, vértices (arrastrables al dibujar) y último punto GPS
+  useEffect(()=>{
+    const m=mapRef.current;if(!m||!window.L)return;const L=window.L;
+    if(!medLayerRef.current)medLayerRef.current=L.layerGroup().addTo(m);
+    const g=medLayerRef.current;g.clearLayers();
+    if(medPts.length>=3)L.polygon(medPts,{color:'#dc2626',weight:3,fillColor:'#dc2626',fillOpacity:.25,interactive:false}).addTo(g);
+    else if(medPts.length>=2)L.polyline(medPts,{color:'#dc2626',weight:3,interactive:false}).addTo(g);
+    medPts.forEach((q,i)=>{
+      if(medModo==='dibujar'){
+        const mk=L.marker(q,{draggable:true,icon:L.divIcon({className:'',html:'<div class="vtx"></div>',iconSize:[20,20],iconAnchor:[10,10]})}).addTo(g);
+        mk.on('dragend',e=>{const w=e.target.getLatLng();moveRef.current&&moveRef.current(i,w.lat,w.lng)});
+      }else if(medPts.length<=60)L.circleMarker(q,{radius:4,color:'#dc2626',weight:2,fillColor:'#fff',fillOpacity:1,interactive:false}).addTo(g);
+    });
+    if(medModo==='recorrer'&&medPts.length){
+      const u=medPts[medPts.length-1];
+      L.circleMarker(u,{radius:8,color:'#1d4ed8',weight:3,fillColor:'#3b82f6',fillOpacity:.9,interactive:false}).addTo(g);
+      if(!m.getBounds().contains(u))m.panTo(u);
+    }
+  },[medPts,medModo]);
+  useEffect(()=>{const m=mapRef.current;if(!m||!window.L||!medFit||medPts.length<2)return;m.fitBounds(window.L.latLngBounds(medPts),{padding:[30,30],maxZoom:19})},[medFit]);
+  useEffect(()=>()=>{if(mapRef.current){mapRef.current.remove();mapRef.current=null;pinRef.current=null;medLayerRef.current=null}},[]);
   if(!hayLeaflet)return<div style={{padding:'12px',fontSize:'.8rem',color:'#64748b',background:'#f1f5f9',borderRadius:8,textAlign:'center'}}>🗺 El mapa necesita conexión a internet. Las coordenadas se guardan igual.</div>;
   return<div className="mapa" ref={ref}/>
 }
@@ -680,6 +909,7 @@ function buildEmailHTML(op, { pdf = false } = {}) {
     fila('✅ Control del incendio', op.fecha_control ? `<b>${escH(fechaCL(op.fecha_control))} ${escH(op.hora_control)}</b>${duracionTxt(op.fecha,op.hora,op.fecha_control,op.hora_control) ? ` <span style="color:#475569">· ⏳ ${escH(duracionTxt(op.fecha,op.hora,op.fecha_control,op.hora_control))} desde el inicio</span>` : ''}` : vacio) +
     fila('🏁 Cierre del incidente', op.fecha_cierre ? `<b>${escH(fechaCL(op.fecha_cierre))} ${escH(op.hora_cierre)}</b>${duracionTxt(op.fecha,op.hora,op.fecha_cierre,op.hora_cierre) ? ` <span style="color:#475569">· ⏳ ${escH(duracionTxt(op.fecha,op.hora,op.fecha_cierre,op.hora_cierre))} desde el inicio</span>` : ''}` : vacio) +
     fila('Superficie final', op.superficie_fin ? `${escH(op.superficie_fin)} m²` : vacio) +
+    (op.medicion && op.medicion.area_m2 > 0 ? fila('Superficie medida en terreno', `${escH(medTxt(op.medicion))} · perímetro ${escH(fmtN(op.medicion.perim_m))} m · ${escH(medMetodo(op.medicion))}`) : '') +
     fila('Tiempo atmosférico', (op.atm_temp || op.atm_viento || op.atm_hr)
       ? `🌡 <b>${txt(op.atm_temp)}</b> °C &nbsp;·&nbsp; 💨 <b>${txt(op.atm_viento)}</b> km/h &nbsp;·&nbsp; 💧 HR <b>${txt(op.atm_hr)}</b> %` : vacio) +
     fila('Acción a realizar', pills(op.accion, '#cffafe', '#155e75', '#67e8f9')) +
@@ -760,7 +990,7 @@ function buildEmailTexto(op,{corto=false}={}){
   t+=sec('📊 SITUACIÓN ACTUAL')+ln('Fase',(op.fase||'')+(op.contenido_pct?' '+op.contenido_pct+'%':''))
     +ln('✅ Control del incendio',op.fecha_control?fechaCL(op.fecha_control)+' '+op.hora_control+(dur(op.fecha_control,op.hora_control)?'  (⏳ '+dur(op.fecha_control,op.hora_control)+')':''):'')
     +ln('🏁 Cierre del incidente',op.fecha_cierre?fechaCL(op.fecha_cierre)+' '+op.hora_cierre+(dur(op.fecha_cierre,op.hora_cierre)?'  (⏳ '+dur(op.fecha_cierre,op.hora_cierre)+')':''):'')
-    +ln('Superficie final',op.superficie_fin?op.superficie_fin+' m²':'')+ln('Tiempo atmosférico',(op.atm_temp||op.atm_viento||op.atm_hr)?'🌡 '+(op.atm_temp||'—')+' °C · 💨 '+(op.atm_viento||'—')+' km/h · 💧 HR '+(op.atm_hr||'—')+' %':'')
+    +ln('Superficie final',op.superficie_fin?op.superficie_fin+' m²':'')+ln('Superficie medida en terreno',op.medicion&&op.medicion.area_m2>0?medTxt(op.medicion)+' · perímetro '+fmtN(op.medicion.perim_m)+' m · '+medMetodo(op.medicion):'')+ln('Tiempo atmosférico',(op.atm_temp||op.atm_viento||op.atm_hr)?'🌡 '+(op.atm_temp||'—')+' °C · 💨 '+(op.atm_viento||'—')+' km/h · 💧 HR '+(op.atm_hr||'—')+' %':'')
     +ln('Acción a realizar',lst(op.accion))+ln('Forma de mando SCI',op.forma_mando)+ln('Instituciones presentes',lst(op.instituciones))+ln('🟧 Puesto de Comando',op.pc_lugar)+ln('🟡 Área de Espera',op.are_lugar)+ln('🔷 PAP',op.pap_lugar);
   const rec=(op.recursos_croquis||[]).filter(r=>!esInstalacionCroquis(r)),ins=(op.recursos_croquis||[]).filter(esInstalacionCroquis);
   const nom=r=>iconoCroquis(r)+' '+(r.label||r.tipo)+(r.label&&r.label!==r.tipo?' ('+r.tipo+')':'');
@@ -941,7 +1171,7 @@ function buildWA(op){
     ((hayUbic(op)||op.ubic_ref)?'\n📍 *UBICACIÓN*\n'+L('📌','Coordenadas',ubicTxt(op))+L('🛣','Cómo llegar',op.ubic_ref):'')+
     '\n🔎 *EVALUACIÓN*\n'+
     L('🌲','Tipo de incendio',op.tipo_iiff?.join(', '))+L('📍','Lugar donde ocurre',op.lugar?.join(', '))+L('💨','Propagación',op.propagacion?.join(', '))+
-    L('🏔','Terreno',(op.terreno||[]).join(', ')+(op.terreno?.includes('Pendiente')&&op.pendiente?.length?' · '+op.pendiente.join(', '):''))+L('📐','Sup. inicial',op.superficie_ini?op.superficie_ini+' m²':'')+L('🌬','Viento',op.viento)+
+    L('🏔','Terreno',(op.terreno||[]).join(', ')+(op.terreno?.includes('Pendiente')&&op.pendiente?.length?' · '+op.pendiente.join(', '):''))+L('📐','Sup. inicial',op.superficie_ini?op.superficie_ini+' m²':'')+L('📏','Superficie medida',op.medicion&&op.medicion.area_m2>0?medTxt(op.medicion)+' · perím. '+fmtN(op.medicion.perim_m)+' m · '+medMetodo(op.medicion):'')+L('🌬','Viento',op.viento)+
     L('⚡','Motor',op.motor?.join(', '))+L('⚠️','Amenazas',op.amenazas?.join(', '))+
     L('🎯','Objetivos',op.objetivos)+
     '\n⚔️ *ESTRATEGIAS & TÁCTICAS*\n'+
@@ -1020,7 +1250,7 @@ function buildCroquisSVG(recs){
   </svg>`;
 }
 
-// Resumen compacto: hoja 1 (todo + croquis; bitácora y fotos entran aquí si caben) · hoja 2 (lo que no cupo)
+// Resumen compacto: hoja 1 (todo + croquis; medición, bitácora y fotos entran aquí si caben) · hoja 2 (lo que no cupo)
 // Ícono forestal (árbol con llama) para el encabezado del PDF
 const ICONO_FORESTAL = 'data:image/png;base64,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'
 function buildPDFHtml(op) {
@@ -1057,6 +1287,10 @@ function buildPDFHtml(op) {
   const pend = op.terreno?.includes('Pendiente') && op.pendiente?.length ? ' (' + arr(op.pendiente) + ')' : ''
   const amen = arr(op.amenazas) + (op.amenazas?.includes('Estructuras') ? ` — def: ${val(op.amenazas_cant_def)} / no def: ${val(op.amenazas_cant_nodef)}` : '') + (op.amenazas_obs ? ' · <i>' + esc(op.amenazas_obs) + '</i>' : '')
   const bit = op.bitacora || []
+  const med = op.medicion && op.medicion.area_m2 > 0 ? op.medicion : null
+  const fN = (n, d = 0) => Number(n).toLocaleString('es-CL', { minimumFractionDigits: d, maximumFractionDigits: d })
+  const medHa = med ? med.area_m2 / 10000 : 0
+  const medHtml = med ? `<div class="med">${med.img ? `<img src="${med.img}" alt="">` : ''}<div class="md"><div class="big">${fN(med.area_m2)} m²</div><div class="big2">${fN(medHa, medHa < 0.1 ? 3 : 2)} ha</div><div>Perímetro: <b>${fN(med.perim_m)} m</b></div><div>Vértices: ${(med.pts || []).length}</div><div>${esc(med.modo === 'recorrer' ? 'Recorrido GPS' + (med.prec ? ' (±' + Math.round(med.prec) + ' m)' : '') : 'Dibujado en el mapa')}</div><div style="color:#64748b">Centro: ${Number(med.lat).toFixed(5)}, ${Number(med.lon).toFixed(5)}</div></div></div>` : ''
   const fotos = (Array.isArray(op.fotos) ? op.fotos : []).filter(f => f && f.d)
   const fotosHtml = `<div class="fg">${fotos.map(f => `<figure><img src="${f.d}" alt="">${f.t ? `<figcaption>${esc(f.t)}</figcaption>` : ''}</figure>`).join('')}</div>`
   const tablaBit = `<table class="bit"><thead><tr><th style="width:55px;text-align:center">Hora</th><th>Entrada</th></tr></thead><tbody>${bit.map((e, i) => `<tr style="background:${i % 2 ? '#f8fafc' : '#fff'}"><td style="font-weight:700;color:#1d4ed8;font-family:monospace;text-align:center">${esc(e.hora)}</td><td>${esc(e.texto)}</td></tr>`).join('')}</tbody></table>`
@@ -1105,6 +1339,9 @@ body{font-family:'Segoe UI',Arial,sans-serif;font-size:8.2pt;line-height:1.28;co
 .mando .firma{height:20px;border-bottom:1px dashed rgba(255,255,255,.3)}.mando .fl{font-size:5.6pt;opacity:.55;margin-top:1px}
 .fg{display:grid;grid-template-columns:repeat(6,1fr);gap:3px;padding:3px}.fg figure{margin:0;break-inside:avoid}.fg img{width:100%;height:21mm;object-fit:cover;display:block;border-radius:2px;border:1px solid #cbd5e1}.fg figcaption{font-size:6.3pt;color:#475569;line-height:1.15;padding-top:1px;text-align:center;overflow-wrap:anywhere}
 .fot2 .fg{grid-template-columns:repeat(3,1fr);gap:6px;padding:0}.fot2 .fg img{height:50mm}.fot2 .fg figcaption{font-size:8pt}
+.med{display:flex;gap:8px;padding:4px;align-items:flex-start}.med img{height:34mm;width:auto;max-width:62%;border-radius:3px;border:1px solid #cbd5e1}.med .md{font-size:7.8pt;line-height:1.45}.med .big{font-size:15pt;font-weight:900;color:#b91c1c;line-height:1.1}.med .big2{font-size:11.5pt;font-weight:800;color:#b45309}
+.med2 .med img{height:75mm}.med2 .med .md{font-size:9.5pt}.med2 .med .big{font-size:20pt}.med2 .med .big2{font-size:15pt}
+.med1{display:none}
 .fot1.mini .fg{grid-template-columns:repeat(8,1fr);gap:2px}.fot1.mini .fg img{height:14mm}.fot1.mini .fg figcaption{display:none}
 .fot1{display:none}.bit1{display:none}.bit1 table.bit td{font-size:7.6pt;padding:2px 8px}.bit1 table.bit th{font-size:7pt;padding:2px 8px}
 .foot{display:flex;justify-content:space-between;margin-top:3px;font-size:6pt;color:#94a3b8;border-top:1px solid #e2e8f0;padding-top:2px}
@@ -1184,6 +1421,7 @@ table.bit td{padding:3px 8px;font-size:8pt;border-bottom:1px solid #e2e8f0;verti
 
     </div>
   </div>
+  ${med ? `<div class="sec med1" style="margin-top:4px">${secT('n', '📏 SUPERFICIE MEDIDA EN TERRENO')}<div class="sb" style="padding:0">${medHtml}</div></div>` : ''}
   ${fotos.length ? `<div class="sec fot1" style="margin-top:4px">${secT('n', '📷 FOTOGRAFÍAS DEL INCIDENTE (' + fotos.length + ')')}<div class="sb" style="padding:0">${fotosHtml}</div></div>` : ''}
   ${bit.length ? `<div class="sec bit1" style="margin-top:4px">${secT('n', '📓 BITÁCORA DE LA OPERACIÓN')}<div class="sb" style="padding:0">${tablaBit}</div></div>` : ''}
   <div class="mando">
@@ -1193,8 +1431,9 @@ table.bit td{padding:3px 8px;font-size:8pt;border-bottom:1px solid #e2e8f0;verti
   <div class="foot"><span>🌲🔥 EBF Constitución <span style="font-size:.85em;opacity:.7">· App creada por Juan Alarcón Saavedra</span></span><span>Resumen generado el ${fechaRes} a las ${horaRes} h<span class="bitnote"></span></span></div>
 </div></div>
 
-${(bit.length || fotos.length) ? `<div class="pg flow"><div>
+${(bit.length || fotos.length || med) ? `<div class="pg flow"><div>
   ${cab('<span class="p2t"></span>')}
+  ${med ? `<div class="med2" style="margin-top:6px">${secT('n', '📏 SUPERFICIE MEDIDA EN TERRENO')}<div style="margin-top:3px">${medHtml}</div></div>` : ''}
   ${bit.length ? `<div class="bit2" style="margin-top:6px">${secT('n', '📓 BITÁCORA DE LA OPERACIÓN')}<div style="margin-top:3px">${tablaBit}</div></div>` : ''}
   ${fotos.length ? `<div class="fot2" style="margin-top:8px">${secT('n', '📷 FOTOGRAFÍAS DEL INCIDENTE (' + fotos.length + ')')}<div style="margin-top:4px">${fotosHtml}</div></div>` : ''}
 </div></div>` : ''}
@@ -1202,19 +1441,21 @@ ${(bit.length || fotos.length) ? `<div class="pg flow"><div>
 <script>
 function ebfLayout(root){root=root||document;var p1=root.querySelector('.pg:not(.flow)'),p2=root.querySelector('.pg.flow');if(!p1)return;
 var f=p1.querySelector('.fit');if(!f)return;
-var B1=p1.querySelector('.bit1'),F1=p1.querySelector('.fot1'),note=p1.querySelector('.bitnote');
-var B2=p2&&p2.querySelector('.bit2'),F2=p2&&p2.querySelector('.fot2');
+var M1=p1.querySelector('.med1'),B1=p1.querySelector('.bit1'),F1=p1.querySelector('.fot1'),note=p1.querySelector('.bitnote');
+var M2=p2&&p2.querySelector('.med2'),B2=p2&&p2.querySelector('.bit2'),F2=p2&&p2.querySelector('.fot2');
 function avail(){var cs=getComputedStyle(p1);return p1.clientHeight-parseFloat(cs.paddingTop)-parseFloat(cs.paddingBottom)}
 function on(e,v){if(e)e.style.display=v?'block':'none'}
 f.style.transform='';f.style.width='';
-var ops=[[1,1,0],[1,1,1],[1,0,0],[0,1,0],[0,1,1],[0,0,0]],pick=[0,0,0],ok=false;
-for(var k=0;k<ops.length;k++){on(B1,ops[k][0]);on(F1,ops[k][1]);if(F1)F1.className='sec fot1'+(ops[k][2]?' mini':'');if(f.offsetHeight<=avail()){pick=ops[k];ok=true;break}}
-if(!ok){on(B1,0);on(F1,0);var h=f.offsetHeight,a=avail();if(h>a){var s=Math.max(.45,a/h);f.style.transform='scale('+s+')';f.style.width=(100/s)+'%'}}
-var mB=B1?!pick[0]:0,mF=F1?!pick[1]:0,tx=[];
+var ops=[[1,1,0],[1,1,1],[1,0,0],[0,1,0],[0,1,1],[0,0,0]],pick=[0,0,0],pm=0,ok=false;
+for(var mm=1;mm>=0&&!ok;mm--){if(mm&&!M1)continue;
+ for(var k=0;k<ops.length;k++){on(M1,mm);on(B1,ops[k][0]);on(F1,ops[k][1]);if(F1)F1.className='sec fot1'+(ops[k][2]?' mini':'');if(f.offsetHeight<=avail()){pick=ops[k];pm=mm;ok=true;break}}}
+if(!ok){on(M1,0);on(B1,0);on(F1,0);pm=0;pick=[0,0,0];var h=f.offsetHeight,a=avail();if(h>a){var s=Math.max(.45,a/h);f.style.transform='scale('+s+')';f.style.width=(100/s)+'%'}}
+var mM=M1?!pm:0,mB=B1?!pick[0]:0,mF=F1?!pick[1]:0,tx=[];
+if(M2){if(mM){tx.push('Medición de superficie')}else{M2.parentNode.removeChild(M2)}}
 if(B2){if(mB){tx.push('Bitácora')}else{B2.parentNode.removeChild(B2)}}
 if(F2){if(mF){tx.push('Fotografías')}else{F2.parentNode.removeChild(F2)}}
-if(p2){if(!tx.length){p2.parentNode.removeChild(p2)}else{var t=p2.querySelector('.p2t');if(t)t.textContent=tx.join(' y ')+' del incidente'}}
-if(note)note.textContent=tx.length?' · '+tx.join(' y ')+' en hoja 2':((B1||F1)?' · Anexos incluidos':'')}
+if(p2){if(!tx.length){p2.parentNode.removeChild(p2)}else{var t=p2.querySelector('.p2t');if(t)t.textContent=tx.join(', ').replace(/, ([^,]*)$/,' y $1')+' del incidente'}}
+if(note)note.textContent=tx.length?' · '+tx.join(', ').replace(/, ([^,]*)$/,' y $1')+' en hoja 2':((M1||B1||F1)?' · Anexos incluidos':'')}
 window.addEventListener('load',function(){ebfLayout()});
 <\/script>
 </body></html>`
@@ -1318,7 +1559,7 @@ function App(){
 
   if(!op)return<div id="app">
     {toast&&<div className="toast">{toast}</div>}
-    <div className="hdr"><div style={{flex:1,minWidth:0}}><div className="sub">PRIMER RESPONDEDOR FORESTAL · v16 (30-dic)</div><h1 style={{fontSize:'1rem',whiteSpace:'normal',lineHeight:1.15}}><img src="icon-192.png" alt="" style={{height:'1.25em',width:'1.25em',verticalAlign:'-.25em',marginRight:6,borderRadius:5,background:'#fff'}}/>EBF Operaciones</h1></div><div className="hdr-actions">{!esAppInstalada()&&<button className="hdr-btn" onClick={pantallaCompleta} title="Pantalla completa (oculta la barra del navegador)">⛶</button>}{canInstall&&!esAppInstalada()&&<button className="hdr-btn" onClick={instalar} title="Instalar como app">📲</button>}<button className="hdr-btn" onClick={actualizar} title="Actualizar la pantalla">🔄</button><button className="hdr-btn" onClick={exportarRespaldo} title="Guardar respaldo">📤</button><label className="hdr-btn" style={{cursor:'pointer'}} title="Restaurar respaldo">📥<input type="file" accept=".json,application/json" style={{display:'none'}} onChange={e=>{const f=e.target.files[0];if(f)importarRespaldo(f,n=>{dbLoadOps().then(setOps);showToast(n<0?'⚠️ Archivo no válido':'📥 '+n+' operación(es) restauradas')});e.target.value=''}}/></label><button className="hdr-btn" onClick={nueva}>+ Nueva</button></div></div>
+    <div className="hdr"><div style={{flex:1,minWidth:0}}><div className="sub">PRIMER RESPONDEDOR FORESTAL · v18 (30-dic)</div><h1 style={{fontSize:'1rem',whiteSpace:'normal',lineHeight:1.15}}><img src="icon-192.png" alt="" style={{height:'1.25em',width:'1.25em',verticalAlign:'-.25em',marginRight:6,borderRadius:5,background:'#fff'}}/>EBF Operaciones</h1></div><div className="hdr-actions">{!esAppInstalada()&&<button className="hdr-btn" onClick={pantallaCompleta} title="Pantalla completa (oculta la barra del navegador)">⛶</button>}{canInstall&&!esAppInstalada()&&<button className="hdr-btn" onClick={instalar} title="Instalar como app">📲</button>}<button className="hdr-btn" onClick={actualizar} title="Actualizar la pantalla">🔄</button><button className="hdr-btn" onClick={exportarRespaldo} title="Guardar respaldo">📤</button><label className="hdr-btn" style={{cursor:'pointer'}} title="Restaurar respaldo">📥<input type="file" accept=".json,application/json" style={{display:'none'}} onChange={e=>{const f=e.target.files[0];if(f)importarRespaldo(f,n=>{dbLoadOps().then(setOps);showToast(n<0?'⚠️ Archivo no válido':'📥 '+n+' operación(es) restauradas')});e.target.value=''}}/></label><button className="hdr-btn" onClick={nueva}>+ Nueva</button></div></div>
     <div className="scroll">
       {ops.length===0?<div className="empty"><div style={{fontSize:'3rem',marginBottom:12}}>🔥</div><p>Sin operaciones</p><p style={{fontSize:'.8rem',marginTop:6}}>Toca "+ Nueva" para comenzar</p></div>
       :ops.map(o=><div key={o.id} className={'op-item '+(o.estado==='cerrada'?'cerrada':'')}>
@@ -1358,7 +1599,7 @@ function App(){
     </div></div>
     <Sec title="📍 Ubicación del incidente — para que lleguen los demás recursos" color="sky">
       <button className="btn btn-fire" style={{width:'100%',padding:11,background:'#0369a1'}} onClick={marcarUbicacion} disabled={buscandoGPS}>{buscandoGPS?'📡 Buscando señal GPS…':'📍 Marcar mi ubicación actual'}</button>
-      <MapaUbicacion lat={op.ubic_lat} lon={op.ubic_lon} onPick={elegirEnMapa}/>
+      <MapaMedicion op={op} onPick={elegirEnMapa} onSaveMed={m=>persist({...opRef.current,medicion:m})} onUsar={(k,v)=>persist({...opRef.current,[k]:v})}/>
       <div style={{fontSize:'.72rem',color:'#64748b'}}>👆 Toca el mapa o arrastra el pin para ajustar el punto</div>
       <div className="row2"><Fld label="Latitud"><input {...inp} inputMode="decimal" value={op.ubic_lat||''} placeholder="-35.333000" onChange={e=>setMany({ubic_lat:e.target.value,ubic_fuente:'Manual',ubic_precision:'',ubic_ts:new Date().toISOString()})}/></Fld><Fld label="Longitud"><input {...inp} inputMode="decimal" value={op.ubic_lon||''} placeholder="-72.416700" onChange={e=>setMany({ubic_lon:e.target.value,ubic_fuente:'Manual',ubic_precision:'',ubic_ts:new Date().toISOString()})}/></Fld></div>
       {hayUbic(op)&&<div style={{fontSize:'.8rem',lineHeight:1.7}}><div>🧭 UTM WGS84: <b>{utmTxt(op.ubic_lat,op.ubic_lon)}</b></div><div style={{color:'#64748b'}}>{op.ubic_fuente==='GPS'?'📡 GPS · precisión ±'+op.ubic_precision+' m':op.ubic_fuente==='Mapa'?'👆 Marcada en el mapa':'✏️ Ingresada a mano'}</div><div><a className="lnk" href={mapaUrl(op.ubic_lat,op.ubic_lon)} target="_blank" rel="noreferrer">🗺 Abrir en Google Maps</a> · <a className="lnk" href={wazeUrl(op.ubic_lat,op.ubic_lon)} target="_blank" rel="noreferrer">🚗 Waze</a></div></div>}
