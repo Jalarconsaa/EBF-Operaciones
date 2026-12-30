@@ -1225,14 +1225,16 @@ function imprimirPDF(op){
   const html = buildPDFHtml(op);
   const isMobile = /Android|iPhone|iPad/i.test(navigator.userAgent);
   if(isMobile){
-    // Abrir en nueva pestaña con blob URL
-    const blob = new Blob([html], {type:'text/html;charset=utf-8'});
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.target = '_blank';
-    a.click();
-    setTimeout(()=>URL.revokeObjectURL(url), 5000);
+    // Se entrega el PDF como ARCHIVO (menú compartir / descarga): nunca se abre una pestaña con la dirección blob:https://…
+    generarPDFReporte(op).then(async blob=>{
+      const nombre='Resumen_Incidente_'+(op.nombre||'incidente').replace(/[^a-zA-Z0-9_-]+/g,'_')+'_'+op.fecha+'.pdf';
+      const file=new File([blob],nombre,{type:'application/pdf'});
+      if(navigator.canShare&&navigator.canShare({files:[file]})){
+        try{await navigator.share({files:[file],title:'Resumen incidente'})}catch(e){if(e&&e.name!=='AbortError')throw e}
+      }else{
+        const u=URL.createObjectURL(blob);const a=document.createElement('a');a.href=u;a.download=nombre;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000);
+      }
+    }).catch(()=>alert('No se pudo generar el PDF. Revisa tu conexión e inténtalo de nuevo.'));
   } else {
     const w = window.open('','_blank');
     w.document.write(html);
@@ -1316,7 +1318,7 @@ function App(){
 
   if(!op)return<div id="app">
     {toast&&<div className="toast">{toast}</div>}
-    <div className="hdr"><div style={{flex:1,minWidth:0}}><div className="sub">PRIMER RESPONDEDOR FORESTAL · v15 (30-dic)</div><h1 style={{fontSize:'1rem',whiteSpace:'normal',lineHeight:1.15}}><img src="icon-192.png" alt="" style={{height:'1.25em',width:'1.25em',verticalAlign:'-.25em',marginRight:6,borderRadius:5,background:'#fff'}}/>EBF Operaciones</h1></div><div className="hdr-actions">{!esAppInstalada()&&<button className="hdr-btn" onClick={pantallaCompleta} title="Pantalla completa (oculta la barra del navegador)">⛶</button>}{canInstall&&!esAppInstalada()&&<button className="hdr-btn" onClick={instalar} title="Instalar como app">📲</button>}<button className="hdr-btn" onClick={actualizar} title="Actualizar la pantalla">🔄</button><button className="hdr-btn" onClick={exportarRespaldo} title="Guardar respaldo">📤</button><label className="hdr-btn" style={{cursor:'pointer'}} title="Restaurar respaldo">📥<input type="file" accept=".json,application/json" style={{display:'none'}} onChange={e=>{const f=e.target.files[0];if(f)importarRespaldo(f,n=>{dbLoadOps().then(setOps);showToast(n<0?'⚠️ Archivo no válido':'📥 '+n+' operación(es) restauradas')});e.target.value=''}}/></label><button className="hdr-btn" onClick={nueva}>+ Nueva</button></div></div>
+    <div className="hdr"><div style={{flex:1,minWidth:0}}><div className="sub">PRIMER RESPONDEDOR FORESTAL · v16 (30-dic)</div><h1 style={{fontSize:'1rem',whiteSpace:'normal',lineHeight:1.15}}><img src="icon-192.png" alt="" style={{height:'1.25em',width:'1.25em',verticalAlign:'-.25em',marginRight:6,borderRadius:5,background:'#fff'}}/>EBF Operaciones</h1></div><div className="hdr-actions">{!esAppInstalada()&&<button className="hdr-btn" onClick={pantallaCompleta} title="Pantalla completa (oculta la barra del navegador)">⛶</button>}{canInstall&&!esAppInstalada()&&<button className="hdr-btn" onClick={instalar} title="Instalar como app">📲</button>}<button className="hdr-btn" onClick={actualizar} title="Actualizar la pantalla">🔄</button><button className="hdr-btn" onClick={exportarRespaldo} title="Guardar respaldo">📤</button><label className="hdr-btn" style={{cursor:'pointer'}} title="Restaurar respaldo">📥<input type="file" accept=".json,application/json" style={{display:'none'}} onChange={e=>{const f=e.target.files[0];if(f)importarRespaldo(f,n=>{dbLoadOps().then(setOps);showToast(n<0?'⚠️ Archivo no válido':'📥 '+n+' operación(es) restauradas')});e.target.value=''}}/></label><button className="hdr-btn" onClick={nueva}>+ Nueva</button></div></div>
     <div className="scroll">
       {ops.length===0?<div className="empty"><div style={{fontSize:'3rem',marginBottom:12}}>🔥</div><p>Sin operaciones</p><p style={{fontSize:'.8rem',marginTop:6}}>Toca "+ Nueva" para comenzar</p></div>
       :ops.map(o=><div key={o.id} className={'op-item '+(o.estado==='cerrada'?'cerrada':'')}>
