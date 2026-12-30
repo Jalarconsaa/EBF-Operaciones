@@ -66,6 +66,7 @@ input,select,textarea{width:100%;padding:9px 10px;border:1.5px solid var(--fog);
   font-size:.88rem;background:#fff;color:var(--navy);font-family:inherit;-webkit-appearance:none;appearance:none}
 input:focus,select:focus,textarea:focus{outline:none;border-color:var(--fire)}
 textarea{resize:vertical;min-height:58px}
+input::placeholder,textarea::placeholder{color:#b4bcc9;font-size:.78em;font-style:italic;opacity:1;font-weight:400}
 .row2{display:grid;grid-template-columns:1fr 1fr;gap:7px}
 .row3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:5px}
 .fld{display:flex;flex-direction:column;gap:2px}
@@ -79,6 +80,7 @@ textarea{resize:vertical;min-height:58px}
 .step.active{border-color:var(--fire);background:var(--fire);color:#fff;font-weight:700}
 .step.done{border-color:var(--green);background:#f0fdf4;color:var(--green);font-weight:700}
 /* nav */
+.navtop{box-shadow:0 1px 4px rgba(0,0,0,.08)!important;padding:5px 12px!important;align-items:center}
 .nav{display:flex;justify-content:space-between;padding:8px 12px;background:#fff;
   flex-shrink:0;box-shadow:0 -1px 4px rgba(0,0,0,.08)}
 .btn{padding:9px 16px;border-radius:7px;border:none;cursor:pointer;font-weight:700;font-size:.85rem}
@@ -584,7 +586,7 @@ function buildEmailHTML(op, { pdf = false } = {}) {
   // ── Encabezado y resumen ──
   let h = `<tr><td style="background:#ea580c;border-radius:12px 12px 0 0;padding:18px 22px">` +
     `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>` +
-    `<td valign="top"><div style="${FF}font-size:11px;color:#ffedd5;letter-spacing:1.2px;text-transform:uppercase">🧯 Resumen operacional · Primer respondedor forestal</div>` +
+    `<td valign="top"><div style="${FF}font-size:11px;color:#ffedd5;letter-spacing:1.2px;text-transform:uppercase">🧯 Resumen incidente · ${new Date().toLocaleTimeString('es-CL',{hour:'2-digit',minute:'2-digit',hour12:false})} h</div>` +
     `<div style="${FF}font-size:25px;font-weight:800;color:#ffffff;margin-top:4px;line-height:1.2">${txt(op.nombre)}</div></td>` +
     `<td valign="top" align="right" style="padding-left:12px"><div style="${FF}font-size:10px;color:#ffedd5;text-transform:uppercase;letter-spacing:.6px">N° operación</div>` +
     `<div style="${FF}font-size:28px;font-weight:800;color:#ffffff;line-height:1.1">${txt(op.numero)}</div></td></tr></table></td></tr>` +
@@ -704,7 +706,7 @@ function buildEmailHTML(op, { pdf = false } = {}) {
     `<td width="50%" valign="top" style="padding:6px 18px 14px 18px"><div style="${FF}font-size:10px;color:#86efac;text-transform:uppercase">📥 Recibe el mando</div><div style="${FF}font-size:17px;font-weight:800;color:#ffffff;margin-top:2px">${txt(op.mando_recibe).replace('color:#94a3b8', 'color:#86efac')}</div></td></tr></table></td></tr>`
 
   const pie = `<tr><td align="center" style="${FF}font-size:11px;color:#94a3b8;padding:6px 0 4px 0">🧯 EBF Constitución · Sistema de Gestión · Generado el ${escH(new Date().toLocaleString('es-CL'))}</td></tr>`
-  return `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Resumen operacional — ${escH(op.nombre || 'Incidente')}</title></head>` +
+  return `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Resumen incidente — ${escH(op.nombre || 'Incidente')}</title></head>` +
     `<body style="margin:0;padding:0;background:#f1f5f9"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#f1f5f9"><tr><td align="center" style="padding:16px 8px">` +
     `<table role="presentation" width="680" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:680px">${h}${pie}</table></td></tr></table></body></html>`
 }
@@ -718,8 +720,8 @@ function buildEmailTexto(op,{corto=false}={}){
   const combate=[op.met_directo&&'Directo',op.met_indirecto&&'Indirecto',op.met_combinado&&'Combinado'].filter(Boolean).join(' + ');
   const tac=(on,n,pts,recs)=>on?'   ✅ '+n+'\n'+((pts||[]).length?'        📍 Sector: '+pts.map(sectorLabel).join(', ')+'\n':'')+((recs||[]).length?'        🚒 Recursos: '+recs.join(', ')+'\n':''):'';
   const dur=(f,h)=>duracionTxt(op.fecha,op.hora,f,h);
-  let t='🧯 RESUMEN OPERACIONAL — EBF CONSTITUCIÓN\n════════════════════════════════\n';
-  t+='🔥 '+(op.nombre||'Incidente')+'\n   N° '+(op.numero||'—')+' · '+fechaCL(op.fecha)+' · '+(op.hora||'—')+'\n';
+  let t='🧯 RESUMEN INCIDENTE: '+(op.nombre||'Incidente')+' · '+new Date().toLocaleTimeString('es-CL',{hour:'2-digit',minute:'2-digit',hour12:false})+' h\n════════════════════════════════\n';
+  t+='   N° '+(op.numero||'—')+' · '+fechaCL(op.fecha)+' · '+(op.hora||'—')+'\n';
   t+='   🚦 Fase: '+(op.fase||'—')+(op.contenido_pct?' '+op.contenido_pct+'%':'')+(op.avance_pct?'   ·   📈 Avance: '+pct+'%':'')+'\n';
   if(op.ci_nombre)t+=sec('🎖️ MANDO INICIAL')+ln(op.ci_tipo||'Mando',op.ci_nombre+(op.ci_contacto?'  ·  📞 '+op.ci_contacto:''));
   if(hayUbic(op)||op.ubic_ref)t+=sec('📍 UBICACIÓN')+ln('Coordenadas',ubicTxt(op))+ln('Cómo llegar',op.ubic_ref);
@@ -746,7 +748,7 @@ function buildEmailTexto(op,{corto=false}={}){
 }
 // Correo con el texto: si es demasiado largo para un enlace, se copia completo y el correo lleva un resumen
 function armarMailto(op,dest){
-  const asunto='[EBF Constitución] Resumen Operacional — '+(op.nombre||'Incidente')+' '+fechaCL(op.fecha);
+  const asunto='[EBF Constitución] Resumen incidente — '+(op.nombre||'Incidente')+' '+fechaCL(op.fecha);
   const texto=buildEmailTexto(op);
   const base='mailto:'+encodeURIComponent(dest||'').replace(/%40/g,'@')+'?subject='+encodeURIComponent(asunto)+'&body=';
   let url=base+encodeURIComponent(texto),copiado=false;
@@ -759,24 +761,33 @@ function cargarLib(src,global){return window[global]?Promise.resolve():new Promi
 async function generarPDFReporte(op){
   await cargarLib('https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js','html2canvas');
   await cargarLib('https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js','jspdf');
+  // Mismas hojas A4 del PDF impreso: hoja 1 (resumen + croquis, ajustada a 1 hoja) y hoja 2 (bitácora)
+  const doc=new DOMParser().parseFromString(buildPDFHtml(op),'text/html');
   const cont=document.createElement('div');
-  cont.style.cssText='position:fixed;left:-10000px;top:0;width:720px;background:#f1f5f9';
-  cont.innerHTML=new DOMParser().parseFromString(buildEmailHTML(op,{pdf:false}),'text/html').body.innerHTML;
+  cont.style.cssText='position:fixed;left:-10000px;top:0;width:210mm;background:#fff';
+  cont.innerHTML=doc.head.querySelector('style').outerHTML+'<style>.pg{margin:0!important;box-shadow:none!important}</style>'+doc.body.innerHTML.replace(/<script[\s\S]*?<\/script>/g,'');
   document.body.appendChild(cont);
   try{
-    await new Promise(r=>setTimeout(r,80));
-    const w=cont.offsetWidth,h=cont.offsetHeight;
-    const escala=Math.max(1,Math.min(2,Math.sqrt(12e6/(w*h))));          // cuida la memoria del teléfono
-    const canvas=await window.html2canvas(cont,{scale:escala,backgroundColor:'#f1f5f9',useCORS:true,logging:false});
-    const pdfW=210,pdfH=pdfW*canvas.height/canvas.width;                   // una sola página larga, sin cortes en medio de una sección
-    const pdf=new window.jspdf.jsPDF({unit:'mm',format:[pdfW,pdfH],orientation:pdfH>pdfW?'portrait':'landscape'});
-    pdf.addImage(canvas.toDataURL('image/jpeg',0.92),'JPEG',0,0,pdfW,pdfH);
+    await new Promise(r=>setTimeout(r,120));
+    cont.querySelectorAll('.pg:not(.flow)').forEach(p=>{const f=p.querySelector('.fit');if(!f)return;const cs=getComputedStyle(p),av=p.clientHeight-parseFloat(cs.paddingTop)-parseFloat(cs.paddingBottom),h=f.offsetHeight;if(h>av){const k=Math.max(.45,av/h);f.style.transform='scale('+k+')';f.style.width=(100/k)+'%'}});
+    const pdf=new window.jspdf.jsPDF({unit:'mm',format:'a4',orientation:'portrait'});
+    let primera=true;
+    for(const pg of cont.querySelectorAll('.pg')){
+      const canvas=await window.html2canvas(pg,{scale:2,backgroundColor:'#ffffff',useCORS:true,logging:false});
+      const hPag=canvas.width*297/210, n=Math.max(1,Math.ceil(canvas.height/hPag-0.02));
+      for(let k=0;k<n;k++){
+        const sl=document.createElement('canvas');sl.width=canvas.width;sl.height=Math.round(Math.min(hPag,canvas.height-k*hPag));
+        const cx=sl.getContext('2d');cx.fillStyle='#fff';cx.fillRect(0,0,sl.width,sl.height);cx.drawImage(canvas,0,Math.round(k*hPag),canvas.width,sl.height,0,0,sl.width,sl.height);
+        if(!primera)pdf.addPage('a4','portrait');primera=false;
+        pdf.addImage(sl.toDataURL('image/jpeg',0.92),'JPEG',0,0,210,sl.height*210/sl.width);
+      }
+    }
     return pdf.output('blob');
   }finally{cont.remove()}
 }
 async function compartirReportePDF(op,{asunto,texto}){
   const blob=await generarPDFReporte(op);
-  const nombre='Resumen_Operacional_'+(op.nombre||'incidente').replace(/[^a-zA-Z0-9_-]+/g,'_')+'_'+op.fecha+'.pdf';
+  const nombre='Resumen_Incidente_'+(op.nombre||'incidente').replace(/[^a-zA-Z0-9_-]+/g,'_')+'_'+op.fecha+'.pdf';
   const file=new File([blob],nombre,{type:'application/pdf'});
   if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:asunto,text:texto});return 'compartido'}
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=nombre;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);
@@ -872,8 +883,7 @@ function buildWA(op){
   // táctica: sector(es) de la grilla y recursos asignados
   const tacWA=(on,nombre,pts,recs)=>on?'  ✅ '+nombre+(pts?.length?' → '+pts.map(sectorLabel).join(', '):'')+(recs?.length?' · 🚒 '+recs.join(', '):'')+'\n':'';
   return encodeURIComponent(
-    '🧯 *RESUMEN OPERACIONAL EBF*\n━━━━━━━━━━━━━━━\n'+
-    '🔥 *'+(op.nombre||'Incidente')+'*\n'+
+    '🧯 *RESUMEN INCIDENTE: '+(op.nombre||'Incidente')+' · '+new Date().toLocaleTimeString('es-CL',{hour:'2-digit',minute:'2-digit',hour12:false})+' h*\n━━━━━━━━━━━━━━━\n'+
     L('📋','N°',op.numero)+L('📅','Fecha',fechaCL(op.fecha))+L('⏰','Hora',op.hora)+
     L('🎖️',op.ci_tipo||'Mando inicial',[op.ci_nombre,op.ci_contacto&&'📞 '+op.ci_contacto].filter(Boolean).join(' · '))+
     ((hayUbic(op)||op.ubic_ref)?'\n📍 *UBICACIÓN*\n'+L('📌','Coordenadas',ubicTxt(op))+L('🛣','Cómo llegar',op.ubic_ref):'')+
@@ -948,50 +958,182 @@ function buildCroquisSVG(recs){
   </svg>`;
 }
 
-function buildPDFHtml(op){
-  const ck=v=>v?'☑':'☐'; const val=v=>v||'—'; const arr=a=>a?.join(', ')||'—';
-  // sector(es) de la grilla y recursos asignados de cada táctica
-  const tac=(key,nombre,pk,rk)=>{const on=op[key];const sec=(op[pk]||[]).map(sectorLabel).join(', ');const rec=(op[rk]||[]).join(', ');
-    return `<div class="it" style="margin-bottom:4px"><b>${ck(on)} ${nombre}</b>${on&&sec?'<br>📍 <b>Sector:</b> '+sec:''}${on&&rec?'<br>🚒 <b>Recursos:</b> '+rec:''}</div>`};
-  const listaSolic=op.solicitud_lista||[];
-  const avance=Math.max(0,Math.min(100,parseFloat(op.avance_pct)||0));
-  const proyCol={Alta:'#16a34a',Media:'#d97706',Baja:'#dc2626'}[op.proyeccion_objetivo]||'#64748b';
-  return `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8">
-  <style>@page{margin:9mm 8mm;size:A4}*{box-sizing:border-box;-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}body{font-family:'Segoe UI',Arial,sans-serif;font-size:8pt;color:#1e293b;margin:0;background:#f1f5f9}.hdr{display:flex;align-items:center;gap:14px;background:linear-gradient(135deg,#ea580c,#c2410c 60%,#9a3412);color:white;padding:10px 16px}.hdr h1{margin:0;font-size:17pt;font-weight:900}.stripe{height:4px;background:linear-gradient(90deg,#fbbf24,#f97316,#ef4444)}.meta{background:#1e293b;color:white;display:grid;grid-template-columns:repeat(4,1fr);margin-bottom:8px}.mc{padding:5px 10px;border-right:1px solid rgba(255,255,255,.08)}.mc .l{font-size:6pt;text-transform:uppercase;opacity:.5}.mc .v{font-size:9pt;font-weight:700;margin-top:1px}.sec{margin-bottom:7px;border-radius:6px;overflow:hidden;box-shadow:0 1px 4px rgba(0,0,0,.1)}.st{color:white;padding:5px 12px;font-size:9pt;font-weight:800}.st.g{background:linear-gradient(135deg,#16a34a,#15803d)}.st.b{background:linear-gradient(135deg,#2563eb,#1d4ed8)}.st.n{background:linear-gradient(135deg,#334155,#1e293b)}.st.m{background:linear-gradient(135deg,#7c3aed,#5b21b6)}.sb{padding:8px 12px;background:white}.g2{display:grid;grid-template-columns:1fr 1fr;gap:5px}.g3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:5px}.g4{display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:4px}.it{background:#f8fafc;border-radius:4px;padding:4px 8px;font-size:8pt;border-left:3px solid #cbd5e1}.it b{display:block;font-size:6.5pt;text-transform:uppercase;color:#64748b;margin-bottom:1px}.mando{background:linear-gradient(135deg,#14532d,#166534);color:white;border-radius:6px;padding:12px 16px;display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:8px}.ml{font-size:6.5pt;text-transform:uppercase;opacity:.6;margin-bottom:3px}.mn{font-size:12pt;font-weight:900;border-bottom:1px solid rgba(255,255,255,.2);padding-bottom:5px}.mf{height:26px;border-bottom:1px dashed rgba(255,255,255,.25);margin-top:4px}.footer{margin-top:8px;display:flex;justify-content:space-between;font-size:6.5pt;color:#94a3b8;border-top:2px solid #e2e8f0;padding-top:5px}</style></head><body>
-  <div class="hdr"><div style="font-size:28pt">🧯</div><div style="flex:1"><div style="font-size:7pt;opacity:.8">RESUMEN OPERACIONAL · PRIMER RESPONDEDOR FORESTAL</div><h1>${val(op.nombre)}</h1></div><div style="text-align:right"><div style="font-size:6pt;opacity:.6;text-transform:uppercase">N° Operación</div><div style="font-size:18pt;font-weight:900">${val(op.numero)}</div></div></div>
-  <div class="stripe"></div>
-  <div class="meta"><div class="mc"><div class="l">📅 Fecha</div><div class="v">${val(op.fecha)}</div></div><div class="mc"><div class="l">⏰ Hora</div><div class="v">${val(op.hora)}</div></div><div class="mc"><div class="l">🚦 Fase</div><div class="v">${val(op.fase)}${op.contenido_pct?' '+op.contenido_pct+'%':''}</div></div><div class="mc"><div class="l">✅ Estado</div><div class="v">${val(op.estado)}</div></div></div>
-  <div class="sec"><div class="st" style="background:linear-gradient(135deg,#dc2626,#991b1b)">🎖️ MANDO INICIAL Y UBICACIÓN</div><div class="sb"><div class="g2"><div class="it"><b>🎖️ ${val(op.ci_tipo)}</b>${val(op.ci_nombre)}${op.ci_contacto?'<br>📞 '+op.ci_contacto:''}</div><div class="it"><b>📍 Ubicación del incidente</b>${hayUbic(op)?'<a href="'+mapaUrl(op.ubic_lat,op.ubic_lon)+'" style="color:inherit;text-decoration:none">'+op.ubic_lat+', '+op.ubic_lon+'</a>':'—'}${op.ubic_ref?'<br>🛣 '+op.ubic_ref:''}</div></div></div></div>
-  <div class="sec"><div class="st g">🔥 EVALUACIÓN INICIAL</div><div class="sb">
-  <div class="g3" style="margin-bottom:5px"><div class="it"><b>A · Tipo de Incendio</b>${TIPOS_INCENDIO.map(v=>`${ck(op.tipo_iiff?.includes(v))} ${v}`).join('<br>')}</div><div class="it"><b>B · Lugar donde ocurre</b>${LUGARES.map(v=>`${ck(op.lugar?.includes(v))} ${v}`).join(' · ')}</div><div class="it"><b>C · Propagación</b>${PROPAGACIONES.map(v=>`${ck(op.propagacion?.includes(v))} ${v}`).join(' · ')}</div></div>
-  <div class="g4" style="margin-bottom:5px"><div class="it"><b>D · Terreno</b>${arr(op.terreno)}${op.terreno?.includes('Pendiente')&&op.pendiente?.length?'<br><i>'+op.pendiente.join(', ')+'</i>':''}</div><div class="it"><b>E · Sup. ini.</b>${val(op.superficie_ini)} m²</div><div class="it"><b>F · Viento</b>${val(op.viento)}</div><div class="it"><b>G · Motor</b>${arr(op.motor)}</div></div>
-  <div class="it" style="margin-bottom:5px"><b>H · Amenazas</b> ${arr(op.amenazas)} ${op.amenazas?.includes('Estructuras')?` · Def:${val(op.amenazas_cant_def)} No def:${val(op.amenazas_cant_nodef)}`:''}</div>
-  <div class="it" style="margin-bottom:5px"><b>I · Objetivos</b> ${val(op.objetivos)}</div>
-  <div style="font-weight:700;font-size:8pt;text-transform:uppercase;color:#555;margin:4px 0">J · Estrategias &amp; Tácticas</div>
-  <div class="it" style="margin-bottom:5px"><b>⚔️ Tipo de combate</b> ${ck(op.met_directo)} Directo &nbsp; ${ck(op.met_indirecto)} Indirecto &nbsp; ${ck(op.met_combinado)} Combinado</div>
-  ${tac('ataque_movil','Ataque móvil (Línea húmeda)','puntos_ataque_movil','recursos_ataque_movil')}
-  ${tac('linea_defensa','Línea de defensa (manual)','puntos_linea_defensa','recursos_linea_defensa')}
-  ${tac('patrullaje','Patrullaje','puntos_patrullaje','recursos_patrullaje')}
-  <div class="it" style="margin-bottom:5px"><b>🏠 Triage estructural</b> ${op.triage===true?'SÍ':op.triage===false?'NO':'—'} ${op.triage_acciones?.length?'· '+op.triage_acciones.join(' · '):''}${(op.puntos_interfaz||[]).length?'<br>📍 <b>Sector:</b> '+op.puntos_interfaz.map(sectorLabel).join(', '):''}${(op.recursos_interfaz||[]).length?'<br>🚒 <b>Recursos:</b> '+op.recursos_interfaz.join(', '):''}</div>
-  <div class="it"><b>K · Solicitud de Recursos: ${op.solicitud_recursos?'SÍ':'NO'}</b>${op.solicitud_recursos&&listaSolic.length?'<br>🚒 <b>Recursos:</b> '+listaSolic.map(n=>`<span style="display:inline-block;margin:1px 3px 1px 0;padding:1px 7px;border-radius:10px;background:#f1f5f9;border:1px solid #cbd5e1">${iconoRecurso(n)} ${n}</span>`).join(''):''}${op.solicitud_recursos&&(op.solicitud_instalaciones||[]).length?'<br>🏕️ <b>Instalaciones:</b> '+op.solicitud_instalaciones.map(n=>`<span style="display:inline-block;margin:1px 3px 1px 0;padding:1px 7px;border-radius:10px;background:#ecfeff;border:1px solid #99f6e4">${iconoRecurso(n)} ${n}</span>`).join(''):''}${op.solicitud_recursos&&op.solicitud_detalle?'<br><i>'+op.solicitud_detalle+'</i>':''}</div>
-  </div></div>
-  <div class="sec"><div class="st b">📋 INFORMACIÓN COMPLEMENTARIA</div><div class="sb">
-  <div class="g4" style="margin-bottom:5px"><div class="it"><b>L · Fase</b>${val(op.fase)}${op.contenido_pct?' '+op.contenido_pct+'%':''}</div><div class="it"><b>M · Sup. fin.</b>${val(op.superficie_fin)} m²</div><div class="it"><b>N · Meteo</b>🌡${val(op.atm_temp)}°C 💨${val(op.atm_viento)} 💧${val(op.atm_hr)}%</div><div class="it"><b>O · Acción</b>${arr(op.accion)}</div></div>
-  <div class="g2" style="margin-bottom:5px"><div class="it"><b>✅ Control del incendio</b>${op.fecha_control?fechaCL(op.fecha_control)+' '+val(op.hora_control)+(duracionTxt(op.fecha,op.hora,op.fecha_control,op.hora_control)?' · ⏳ '+duracionTxt(op.fecha,op.hora,op.fecha_control,op.hora_control):''):'—'}</div><div class="it"><b>🏁 Cierre del incidente</b>${op.fecha_cierre?fechaCL(op.fecha_cierre)+' '+val(op.hora_cierre)+(duracionTxt(op.fecha,op.hora,op.fecha_cierre,op.hora_cierre)?' · ⏳ '+duracionTxt(op.fecha,op.hora,op.fecha_cierre,op.hora_cierre):''):'—'}</div></div>
-  <div class="g2" style="margin-bottom:5px"><div class="it"><b>⚙️ Mando SCI</b>${val(op.forma_mando)}</div><div class="it"><b>🏛 Instituciones</b>${arr(op.instituciones)}</div></div>
-  <div class="g3" style="margin-bottom:5px"><div class="it"><b>🟧 PC</b>${val(op.pc_lugar)}</div><div class="it"><b>🟡 Área Espera (E)</b>${val(op.are_lugar)}</div><div class="it"><b>🔷 PAP</b>${val(op.pap_lugar)}</div></div>
-  <div class="it"><b>💬 Obs</b>${val(op.observaciones)}</div>
-  </div></div>
-  ${op.bitacora?.length?`<div class="sec"><div class="st n">📓 BITÁCORA</div><div class="sb" style="padding:0"><table style="width:100%;border-collapse:collapse"><thead><tr><th style="background:#334155;color:white;padding:4px 10px;font-size:7pt;width:55px">Hora</th><th style="background:#334155;color:white;padding:4px 10px;font-size:7pt;text-align:left">Entrada</th></tr></thead><tbody>${op.bitacora.map((e,i)=>`<tr style="background:${i%2?'#f8fafc':'white'}"><td style="padding:4px 10px;font-size:8pt;font-weight:700;color:#2563eb;font-family:monospace;text-align:center">${e.hora}</td><td style="padding:4px 10px;font-size:8pt">${e.texto}</td></tr>`).join('')}</tbody></table></div></div>`:''}
-  <div class="sec"><div class="st m">🗺 CROQUIS — DIVISIÓN DEL INCENDIO</div><div class="sb" style="padding:6px">${buildCroquisSVG(op.recursos_croquis)}</div></div>
-  <div class="sec"><div class="st" style="background:linear-gradient(135deg,#d97706,#b45309)">📊 SITUACIÓN AL MOMENTO DEL TRASPASO</div><div class="sb">
-  <div class="g3" style="margin-bottom:5px"><div class="it"><b>🚚 Recursos en camino</b>${val(op.recursos_camino)}</div><div class="it"><b>🚒 Recursos asignados</b>${val(op.recursos_asignados)}</div><div class="it"><b>🚗 Recursos disponibles</b>${val(op.recursos_disponibles)}</div></div>
-  <div class="it" style="margin-bottom:5px"><b>📈 % de avance</b><div style="display:flex;align-items:center;gap:8px;margin-top:3px"><div style="flex:1;height:10px;background:#e2e8f0;border-radius:6px;overflow:hidden"><div style="width:${avance}%;height:10px;background:linear-gradient(90deg,#16a34a,#84cc16)"></div></div><span style="font-size:10pt;font-weight:800;color:#166534">${op.avance_pct?avance+'%':'—'}</span></div></div>
-  <div class="g2"><div class="it" style="border-left-color:${proyCol}"><b>🎯 Proyección de cumplimiento del objetivo</b><span style="font-weight:800;color:${proyCol}">${val(op.proyeccion_objetivo)}</span>${op.proyeccion_obs?' — '+op.proyeccion_obs:''}</div><div class="it"><b>⏱ Tiempo proyectado para el control</b><span style="font-weight:800">${val(op.tiempo_control)}</span></div></div>
-  </div></div>
-  <div class="mando"><div><div class="ml">📤 Entrega el mando</div><div class="mn">${val(op.mando_entrega)}</div><div class="mf"></div><div style="font-size:6pt;opacity:.4;margin-top:2px">Firma / RUT</div></div><div><div class="ml">📥 Recibe el mando</div><div class="mn">${val(op.mando_recibe)}</div><div class="mf"></div><div style="font-size:6pt;opacity:.4;margin-top:2px">Firma / RUT</div></div></div>
-  <div class="footer"><span>🧯 EBF Constitución</span><span>${new Date().toLocaleString('es-CL')}</span></div>
-  </body></html>`;
+// Resumen compacto: hoja 1 (todo + croquis, se ajusta solo a 1 hoja) · hoja 2 (bitácora, si existe)
+function buildPDFHtml(op) {
+  const esc = s => String(s == null ? '' : s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]))
+  const val = v => (v === undefined || v === null || v === '') ? '—' : esc(v)
+  const arr = a => Array.isArray(a) ? a.map(esc).join(', ') : (a ? esc(a) : '')
+  const E = k => (op.estrategia && op.estrategia[k] !== undefined) ? op.estrategia[k] : op[k]
+  const avance = Math.max(0, Math.min(100, parseFloat(op.avance_pct) || 0))
+  const proyCol = { Alta: '#16a34a', Media: '#d97706', Baja: '#dc2626' }[op.proyeccion_objetivo] || '#64748b'
+  const ahora = new Date()
+  const horaRes = ahora.toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit', hour12: false })
+  const fechaRes = ahora.toLocaleDateString('es-CL')
+  const nombre = op.nombre || 'Sin nombre'
+  const kv = (lbl, v, extra) => `<div class="it"${extra ? ' style="' + extra + '"' : ''}><b>${lbl}</b>${v || '—'}</div>`
+  const secT = (cls, t) => `<div class="st ${cls}">${t}</div>`
+
+  // Tácticas activas con sector de la grilla y recursos asignados
+  const tacs = [['ataque_movil', 'Ataque móvil (línea húmeda)', 'puntos_ataque_movil', 'recursos_ataque_movil'],
+    ['linea_defensa', 'Línea de defensa (manual)', 'puntos_linea_defensa', 'recursos_linea_defensa'],
+    ['patrullaje', 'Patrullaje', 'puntos_patrullaje', 'recursos_patrullaje']]
+    .filter(t => E(t[0]))
+    .map(t => {
+      const sec = (E(t[2]) || []).map(sectorLabel).join(', '), rec = (E(t[3]) || []).join(', ')
+      return `<div class="ln">▸ <b class="inl">${t[1]}</b>${sec ? ' · 📍 ' + esc(sec) : ''}${rec ? ' · 🚒 ' + esc(rec) : ''}</div>`
+    }).join('')
+  const combate = [E('met_directo') && 'Directo', E('met_indirecto') && 'Indirecto', E('met_combinado') && 'Combinado'].filter(Boolean).join(' · ')
+  const tri = E('triage')
+  const triTxt = tri === true
+    ? `<div class="ln">▸ <b class="inl">Triage estructural: SÍ</b>${(E('triage_acciones') || []).length ? ' · ' + esc(E('triage_acciones').join(', ')) : ''}${(E('puntos_interfaz') || []).length ? ' · 📍 ' + esc(E('puntos_interfaz').map(sectorLabel).join(', ')) : ''}${(E('recursos_interfaz') || []).length ? ' · 🚒 ' + esc(E('recursos_interfaz').join(', ')) : ''}${op.amenazas?.includes('Estructuras') ? ' · Def: ' + val(op.amenazas_cant_def) + ' / No def: ' + val(op.amenazas_cant_nodef) : ''}</div>`
+    : (tri === false ? '<div class="ln">▸ <b class="inl">Triage estructural: NO</b></div>' : '')
+  const listaSolic = op.solicitud_lista || []
+  const instSolic = op.solicitud_instalaciones || []
+  const tiempo = (f, h) => f ? fechaCL(f) + ' ' + val(h) + (duracionTxt(op.fecha, op.hora, f, h) ? ' · ⏳ ' + duracionTxt(op.fecha, op.hora, f, h) : '') : ''
+  const pend = op.terreno?.includes('Pendiente') && op.pendiente?.length ? ' (' + arr(op.pendiente) + ')' : ''
+  const amen = arr(op.amenazas) + (op.amenazas?.includes('Estructuras') ? ` — def: ${val(op.amenazas_cant_def)} / no def: ${val(op.amenazas_cant_nodef)}` : '') + (op.amenazas_obs ? ' · <i>' + esc(op.amenazas_obs) + '</i>' : '')
+  const bit = op.bitacora || []
+
+  const cab = (sub) => `<div class="hdr">
+      <div style="font-size:20pt;line-height:1">🧯</div>
+      <div style="flex:1;min-width:0"><h1>RESUMEN INCIDENTE: ${esc(nombre)} · ${horaRes} h</h1>${sub ? `<div class="sub">${sub}</div>` : ''}</div>
+      <div style="text-align:right;flex-shrink:0"><div class="nlbl">N° Operación</div><div class="nnum">${val(op.numero)}</div></div>
+    </div><div class="stripe"></div>`
+
+  return `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><title>Resumen incidente — ${esc(nombre)}</title>
+<style>
+@page{size:A4;margin:0}
+*{box-sizing:border-box;-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}
+html,body{margin:0;padding:0}
+body{font-family:'Segoe UI',Arial,sans-serif;font-size:8.2pt;line-height:1.28;color:#1e293b;background:#e2e8f0}
+.pg{width:210mm;height:297mm;margin:0 auto;background:#fff;overflow:hidden;padding:6mm 7mm;page-break-after:always;break-after:page;position:relative}
+.pg.flow{height:auto;min-height:297mm;overflow:visible}
+.pg:last-of-type{page-break-after:auto;break-after:auto}
+@media screen{.pg{margin:8px auto;box-shadow:0 2px 10px rgba(0,0,0,.25)}}
+.fit{transform-origin:top left}
+.hdr{display:flex;align-items:center;gap:10px;background:linear-gradient(135deg,#ea580c,#c2410c 60%,#9a3412);color:#fff;padding:6px 12px;border-radius:5px 5px 0 0}
+.hdr h1{margin:0;font-size:13.5pt;font-weight:900;line-height:1.15;text-shadow:0 1px 3px rgba(0,0,0,.35)}
+.hdr .sub{font-size:6.5pt;opacity:.85;margin-top:1px}
+.nlbl{font-size:5.5pt;opacity:.7;text-transform:uppercase;letter-spacing:.4px}.nnum{font-size:15pt;font-weight:900;line-height:1}
+.stripe{height:3px;background:linear-gradient(90deg,#fbbf24,#f97316,#ef4444,#dc2626)}
+.meta{background:#1e293b;color:#fff;display:grid;grid-template-columns:repeat(5,1fr);margin-bottom:5px;border-radius:0 0 5px 5px}
+.mc{padding:3px 8px;border-right:1px solid rgba(255,255,255,.1)}.mc:last-child{border-right:none}
+.mc .l{font-size:5.5pt;text-transform:uppercase;opacity:.55;letter-spacing:.4px}.mc .v{font-size:8.8pt;font-weight:700}
+.cols{display:grid;grid-template-columns:1.08fr 1fr;gap:5px}
+.col{display:flex;flex-direction:column;gap:5px;min-width:0}
+.sec{border-radius:5px;overflow:hidden;box-shadow:0 0 0 1px #e2e8f0}
+.st{color:#fff;padding:3px 8px;font-size:7.8pt;font-weight:800;letter-spacing:.3px}
+.st.red{background:linear-gradient(135deg,#dc2626,#991b1b)}.st.g{background:linear-gradient(135deg,#16a34a,#15803d)}.st.b{background:linear-gradient(135deg,#2563eb,#1d4ed8)}
+.st.m{background:linear-gradient(135deg,#7c3aed,#5b21b6)}.st.n{background:linear-gradient(135deg,#334155,#1e293b)}.st.a{background:linear-gradient(135deg,#d97706,#b45309)}.st.t{background:linear-gradient(135deg,#0891b2,#0e7490)}
+.sb{padding:4px 6px;background:#fff;display:flex;flex-direction:column;gap:3px}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:2px}.g3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:2px}
+.it{background:#f8fafc;border-left:2px solid #cbd5e1;border-radius:2px;padding:2px 6px;min-width:0;overflow-wrap:anywhere}
+.it b{display:block;font-size:6.1pt;text-transform:uppercase;color:#64748b;letter-spacing:.3px;line-height:1.2}
+.ln{padding:0 2px;overflow-wrap:anywhere}.inl{display:inline;font-size:inherit;text-transform:none;color:#15803d;letter-spacing:0}
+.chip{display:inline-block;margin:1px 2px 0 0;padding:0 5px;border-radius:8px;background:#f1f5f9;border:1px solid #cbd5e1;font-size:7.2pt}
+.croq svg{display:block;width:100%;height:auto}
+.stat{text-align:center;border-radius:3px;padding:2px 3px}.stat b{display:block;font-size:5.6pt;text-transform:uppercase;color:#64748b}.stat span{font-size:12pt;font-weight:900}
+.mando{display:grid;grid-template-columns:1fr 1fr;gap:12px;background:linear-gradient(135deg,#14532d,#166534);color:#fff;border-radius:5px;padding:5px 10px;margin-top:4px}
+.mando .label{font-size:5.8pt;text-transform:uppercase;opacity:.65}.mando .name{font-size:10pt;font-weight:900;border-bottom:1px solid rgba(255,255,255,.25);padding-bottom:2px}
+.mando .firma{height:20px;border-bottom:1px dashed rgba(255,255,255,.3)}.mando .fl{font-size:5.6pt;opacity:.55;margin-top:1px}
+.foot{display:flex;justify-content:space-between;margin-top:3px;font-size:6pt;color:#94a3b8;border-top:1px solid #e2e8f0;padding-top:2px}
+table.bit{width:100%;border-collapse:collapse}table.bit th{background:#374151;color:#fff;padding:3px 8px;font-size:7.5pt;text-align:left}
+table.bit td{padding:3px 8px;font-size:8pt;border-bottom:1px solid #e2e8f0;vertical-align:top}
+</style></head><body>
+
+<div class="pg"><div class="fit">
+  ${cab('')}
+  <div class="meta">
+    <div class="mc"><div class="l">📅 Fecha</div><div class="v">${val(op.fecha ? fechaCL(op.fecha) : '')}</div></div>
+    <div class="mc"><div class="l">⏰ Hora inicio</div><div class="v">${val(op.hora)}</div></div>
+    <div class="mc"><div class="l">🚦 Fase</div><div class="v">${val(op.fase)}${op.contenido_pct ? ' ' + esc(op.contenido_pct) + '%' : ''}</div></div>
+    <div class="mc"><div class="l">✅ Estado</div><div class="v">${val(op.estado)}</div></div>
+    <div class="mc"><div class="l">📈 % Avance</div><div class="v">${op.avance_pct ? avance + '%' : '—'}</div></div>
+  </div>
+  <div class="cols">
+    <div class="col">
+      <div class="sec">${secT('red', '🎖️ MANDO INICIAL Y UBICACIÓN')}<div class="sb">
+        ${kv('🎖️ ' + (op.ci_tipo ? esc(op.ci_tipo) : 'Comandante de Incidente'), (op.ci_nombre ? esc(op.ci_nombre) : '') + (op.ci_contacto ? ' · 📞 ' + esc(op.ci_contacto) : ''))}
+        ${kv('📍 Ubicación del incidente', hayUbic(op) ? esc(op.ubic_lat) + ', ' + esc(op.ubic_lon) + ' · UTM ' + esc(utmTxt(op.ubic_lat, op.ubic_lon)) + (op.ubic_ref ? '<br>🛣 ' + esc(op.ubic_ref) : '') : (op.ubic_ref ? '🛣 ' + esc(op.ubic_ref) : ''))}
+      </div></div>
+
+      <div class="sec">${secT('g', '🔥 EVALUACIÓN INICIAL')}<div class="sb">
+        <div class="g2">
+          ${kv('A · Tipo de incendio', arr(op.tipo_iiff))}${kv('B · Lugar donde ocurre', arr(op.lugar))}
+          ${kv('C · Propagación', arr(op.propagacion))}${kv('D · Terreno', arr(op.terreno) + pend)}
+          ${kv('E · Superficie inicial', op.superficie_ini ? esc(op.superficie_ini) + ' m²' : '')}${kv('F · Viento', op.viento ? esc(op.viento) : '')}
+          ${kv('G · Motor (factor ppal.)', arr(op.motor))}${kv('H · Amenazas', amen)}
+        </div>
+        ${kv('I · Objetivos', op.objetivos ? esc(op.objetivos) : '')}
+      </div></div>
+
+      <div class="sec">${secT('g', '⚔️ J · ESTRATEGIAS Y TÁCTICAS')}<div class="sb">
+        <div class="ln"><b class="inl" style="color:#475569">Tipo de combate:</b> ${combate || '—'}</div>
+        ${tacs}${triTxt}${(!tacs && !triTxt) ? '<div class="ln" style="color:#94a3b8">Sin tácticas seleccionadas</div>' : ''}
+      </div></div>
+
+      <div class="sec">${secT('b', '📋 INFORMACIÓN COMPLEMENTARIA')}<div class="sb">
+        <div class="g2">
+          ${kv('L · Fase', val(op.fase) + (op.contenido_pct ? ' ' + esc(op.contenido_pct) + '%' : ''))}${kv('M · Superficie final', op.superficie_fin ? esc(op.superficie_fin) + ' m²' : '')}
+          ${kv('N · Tiempo atmosférico', '🌡 ' + val(op.atm_temp) + ' °C · 💨 ' + val(op.atm_viento) + ' km/h · 💧 ' + val(op.atm_hr) + ' %')}${kv('O · Acción a realizar', arr(op.accion))}
+          ${kv('✅ Control del incendio', tiempo(op.fecha_control, op.hora_control), 'border-left-color:#0f766e;background:#f0fdfa')}${kv('🏁 Cierre del incidente', tiempo(op.fecha_cierre, op.hora_cierre), 'border-left-color:#0f766e;background:#f0fdfa')}
+          ${kv('⚙️ Forma de mando SCI', op.forma_mando ? esc(op.forma_mando) : '')}${kv('🏛 Instituciones presentes', arr(op.instituciones))}
+        </div>
+        <div class="g3">
+          ${kv('🟧 PC', op.pc_lugar ? esc(op.pc_lugar) : '', 'border-left-color:#f97316')}${kv('🟡 Área de espera (E)', op.are_lugar ? esc(op.are_lugar) : '', 'border-left-color:#eab308')}${kv('🔷 PAP', op.pap_lugar ? esc(op.pap_lugar) : '', 'border-left-color:#0ea5e9')}
+        </div>
+        ${kv('💬 Observaciones', op.observaciones ? esc(op.observaciones) : '')}
+      </div></div>
+    </div>
+
+    <div class="col">
+      <div class="sec">${secT('m', '🗺 CROQUIS — DIVISIÓN DEL INCENDIO')}<div class="sb croq" style="padding:2px">${buildCroquisSVG(op.recursos_croquis)}</div></div>
+
+      <div class="sec">${secT('a', '📊 SITUACIÓN AL TRASPASO')}<div class="sb">
+        <div class="g3">
+          <div class="stat" style="background:#fff7ed"><b>🚚 En camino</b><span>${val(op.recursos_camino)}</span></div>
+          <div class="stat" style="background:#f0fdf4"><b>🚒 Asignados</b><span>${val(op.recursos_asignados)}</span></div>
+          <div class="stat" style="background:#eff6ff"><b>🚗 Disponibles</b><span>${val(op.recursos_disponibles)}</span></div>
+        </div>
+        <div class="it" style="border-left-color:#16a34a"><b>📈 % de avance</b>
+          <div style="display:flex;align-items:center;gap:6px"><div style="flex:1;height:8px;background:#e2e8f0;border-radius:4px;overflow:hidden"><div style="width:${avance}%;height:8px;background:linear-gradient(90deg,#16a34a,#84cc16)"></div></div><b style="display:inline;font-size:10pt;color:#166534;text-transform:none">${op.avance_pct ? avance + '%' : '—'}</b></div></div>
+        <div class="g2">
+          <div class="it" style="border-left-color:${proyCol}"><b>🎯 Proyección del objetivo</b><span style="font-weight:800;color:${proyCol}">${val(op.proyeccion_objetivo)}</span>${op.proyeccion_obs ? ' — ' + esc(op.proyeccion_obs) : ''}</div>
+          <div class="it" style="border-left-color:#7c3aed"><b>⏱ Tiempo proyectado de control</b><span style="font-weight:800">${val(op.tiempo_control)}</span></div>
+        </div>
+      </div></div>
+
+      <div class="sec">${secT('a', '🚒 K · SOLICITUD DE RECURSOS: ' + (op.solicitud_recursos ? 'SÍ' : 'NO'))}<div class="sb">
+        ${op.solicitud_recursos ? `
+        ${listaSolic.length ? '<div class="ln">🚒 ' + listaSolic.map(n => `<span class="chip">${iconoRecurso(n)} ${esc(n)}</span>`).join('') + '</div>' : ''}
+        ${instSolic.length ? '<div class="ln">🏕️ ' + instSolic.map(n => `<span class="chip">${iconoRecurso(n)} ${esc(n)}</span>`).join('') + '</div>' : ''}
+        ${op.solicitud_detalle ? '<div class="ln"><i>' + esc(op.solicitud_detalle) + '</i></div>' : ''}
+        ${(!listaSolic.length && !instSolic.length && !op.solicitud_detalle) ? '<div class="ln" style="color:#94a3b8">Sin detalle</div>' : ''}` : '<div class="ln" style="color:#94a3b8">No se solicitaron recursos</div>'}
+      </div></div>
+
+    </div>
+  </div>
+  <div class="mando">
+    <div><div class="label">P · Entrega el mando</div><div class="name">${val(op.mando_entrega)}</div><div class="firma"></div><div class="fl">Firma / RUT</div></div>
+    <div><div class="label">P · Recibe el mando</div><div class="name">${val(op.mando_recibe)}</div><div class="firma"></div><div class="fl">Firma / RUT</div></div>
+  </div>
+  <div class="foot"><span>🧯 EBF Constitución</span><span>Resumen generado el ${fechaRes} a las ${horaRes} h${bit.length ? ' · Bitácora en hoja 2' : ''}</span></div>
+</div></div>
+
+${bit.length ? `<div class="pg flow"><div>
+  ${cab('📓 Bitácora de la operación')}
+  <div style="margin-top:6px"><table class="bit"><thead><tr><th style="width:55px;text-align:center">Hora</th><th>Entrada</th></tr></thead><tbody>
+  ${bit.map((e, i) => `<tr style="background:${i % 2 ? '#f8fafc' : '#fff'}"><td style="font-weight:700;color:#1d4ed8;font-family:monospace;text-align:center">${esc(e.hora)}</td><td>${esc(e.texto)}</td></tr>`).join('')}
+  </tbody></table></div>
+</div></div>` : ''}
+
+<script>
+function ebfFit(){document.querySelectorAll('.pg:not(.flow)').forEach(function(p){var f=p.querySelector('.fit');if(!f)return;f.style.transform='';f.style.width='';
+var cs=getComputedStyle(p),avail=p.clientHeight-parseFloat(cs.paddingTop)-parseFloat(cs.paddingBottom),h=f.offsetHeight;
+if(h>avail){var s=Math.max(.45,avail/h);f.style.transform='scale('+s+')';f.style.width=(100/s)+'%'}})}
+window.addEventListener('load',ebfFit);
+<\/script>
+</body></html>`
 }
 
 function imprimirPDF(op){
@@ -1032,6 +1174,7 @@ function App(){
   const[buscandoGPS,setBuscandoGPS]=useState(false);
   const[canInstall,setCanInstall]=useState(!!window.__pwaPrompt);
   const opRef=useRef(null),opsRef=useRef([]),scrollRef=useRef(null);
+  useEffect(()=>{if(scrollRef.current&&scrollRef.current.scrollTo)scrollRef.current.scrollTo(0,0)},[paso]);   // cada paso parte desde arriba
 
   const showToast=useCallback(m=>{setToast(m);setTimeout(()=>setToast(null),2200)},[]);
 
@@ -1089,7 +1232,7 @@ function App(){
 
   if(!op)return<div id="app">
     {toast&&<div className="toast">{toast}</div>}
-    <div className="hdr"><div style={{flex:1,minWidth:0}}><div className="sub">PRIMER RESPONDEDOR FORESTAL · v9 (30-dic)</div><h1 style={{fontSize:'1rem',whiteSpace:'normal',lineHeight:1.15}}>🧯 EBF Operaciones</h1></div><div className="hdr-actions">{!esAppInstalada()&&<button className="hdr-btn" onClick={pantallaCompleta} title="Pantalla completa (oculta la barra del navegador)">⛶</button>}{canInstall&&!esAppInstalada()&&<button className="hdr-btn" onClick={instalar} title="Instalar como app">📲</button>}<button className="hdr-btn" onClick={actualizar} title="Actualizar la pantalla">🔄</button><button className="hdr-btn" onClick={exportarRespaldo} title="Guardar respaldo">📤</button><label className="hdr-btn" style={{cursor:'pointer'}} title="Restaurar respaldo">📥<input type="file" accept=".json,application/json" style={{display:'none'}} onChange={e=>{const f=e.target.files[0];if(f)importarRespaldo(f,n=>{dbLoadOps().then(setOps);showToast(n<0?'⚠️ Archivo no válido':'📥 '+n+' operación(es) restauradas')});e.target.value=''}}/></label><button className="hdr-btn" onClick={nueva}>+ Nueva</button></div></div>
+    <div className="hdr"><div style={{flex:1,minWidth:0}}><div className="sub">PRIMER RESPONDEDOR FORESTAL · v10 (30-dic)</div><h1 style={{fontSize:'1rem',whiteSpace:'normal',lineHeight:1.15}}>🧯 EBF Operaciones</h1></div><div className="hdr-actions">{!esAppInstalada()&&<button className="hdr-btn" onClick={pantallaCompleta} title="Pantalla completa (oculta la barra del navegador)">⛶</button>}{canInstall&&!esAppInstalada()&&<button className="hdr-btn" onClick={instalar} title="Instalar como app">📲</button>}<button className="hdr-btn" onClick={actualizar} title="Actualizar la pantalla">🔄</button><button className="hdr-btn" onClick={exportarRespaldo} title="Guardar respaldo">📤</button><label className="hdr-btn" style={{cursor:'pointer'}} title="Restaurar respaldo">📥<input type="file" accept=".json,application/json" style={{display:'none'}} onChange={e=>{const f=e.target.files[0];if(f)importarRespaldo(f,n=>{dbLoadOps().then(setOps);showToast(n<0?'⚠️ Archivo no válido':'📥 '+n+' operación(es) restauradas')});e.target.value=''}}/></label><button className="hdr-btn" onClick={nueva}>+ Nueva</button></div></div>
     <div className="scroll">
       {ops.length===0?<div className="empty"><div style={{fontSize:'3rem',marginBottom:12}}>🔥</div><p>Sin operaciones</p><p style={{fontSize:'.8rem',marginTop:6}}>Toca "+ Nueva" para comenzar</p></div>
       :ops.map(o=><div key={o.id} className={'op-item '+(o.estado==='cerrada'?'cerrada':'')}>
@@ -1247,6 +1390,11 @@ function App(){
       </div>
     </div>
     <div className="steps">{PASOS.map((p,i)=><button key={i} className={'step'+(i===paso?' active':i<paso?' done':'')} onClick={()=>setPaso(i)}>{i<paso?'✓':p.icon} {p.label}</button>)}</div>
+    <div className="nav navtop">
+      <button className="btn btn-ghost btn-sm" onClick={()=>paso>0?setPaso(p=>p-1):cerrar()}>{paso>0?'◀ Anterior':'← Lista'}</button>
+      <span style={{fontSize:'.7rem',color:'#94a3b8',alignSelf:'center'}}>Paso {paso+1} de {PASOS.length}</span>
+      {paso<PASOS.length-1?<button className="btn btn-fire btn-sm" onClick={()=>setPaso(p=>p+1)}>Siguiente ▶</button>:<button className="btn btn-green btn-sm" onClick={()=>imprimirPDF(op)}>🖨 PDF</button>}
+    </div>
     <div className="scroll" ref={scrollRef} onKeyDown={onKeyScroll} onChange={onChangeScroll} onClick={onClickScroll}>{steps[paso]}</div>
     <div className="nav">
       <button className="btn btn-ghost btn-sm" onClick={()=>paso>0?setPaso(p=>p-1):cerrar()}>{paso>0?'◀ Anterior':'← Lista'}</button>
