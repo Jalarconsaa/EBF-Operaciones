@@ -151,7 +151,32 @@ const FIRE_IMG="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAm8AAALECAYAAABe7d
 // ── ALMACENAMIENTO LOCAL (localStorage del celular) ───────────────────────
 const LS_KEY='ebf_ops_pwa_v1';
 function lsRead(){try{return JSON.parse(localStorage.getItem(LS_KEY)||'[]')}catch(e){return[]}}
-function lsWrite(list){try{localStorage.setItem(LS_KEY,JSON.stringify(list));return true}catch(e){return false}}
+// Comprime una foto (lado mayor 1000 px, JPEG 65 %) para que ocupe poco espacio al guardar y en el PDF
+function comprimirFoto(file, max = 1000, q = 0.65) {
+  return new Promise((res, rej) => {
+    const fr = new FileReader()
+    fr.onerror = rej
+    fr.onload = () => {
+      const im = new Image()
+      im.onerror = rej
+      im.onload = () => {
+        const k = Math.min(1, max / Math.max(im.width, im.height))
+        const c = document.createElement('canvas')
+        c.width = Math.max(1, Math.round(im.width * k)); c.height = Math.max(1, Math.round(im.height * k))
+        const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height)
+        x.drawImage(im, 0, 0, c.width, c.height)
+        res(c.toDataURL('image/jpeg', q))
+      }
+      im.src = fr.result
+    }
+    fr.readAsDataURL(file)
+  })
+}
+const MAX_FOTOS = 10
+let _avisoLleno=0;
+function lsWrite(list){try{localStorage.setItem(LS_KEY,JSON.stringify(list));return true}catch(e){
+  if(Date.now()-_avisoLleno>8000){_avisoLleno=Date.now();alert('⚠️ No se pudo guardar: el almacenamiento está lleno. Elimina fotos u operaciones antiguas.')}
+  return false}}
 async function dbLoadOps(){
   return lsRead().sort((a,b)=>String(b.creada||'').localeCompare(String(a.creada||'')));
 }
@@ -445,7 +470,7 @@ function newOp(){return{
   accion:[],forma_mando:'',instituciones:[],
   pc_lugar:'',are_lugar:'',pap_lugar:'',
   recursos_asignados:'',recursos_disponibles:'',
-  observaciones:'',bitacora:[],
+  observaciones:'',bitacora:[],fotos:[],
   recursos_croquis:[],
   mando_entrega:'',mando_recibe:'',
   recursos_camino:'',avance_pct:'',proyeccion_objetivo:'',proyeccion_obs:'',tiempo_control:'',
@@ -586,7 +611,7 @@ function buildEmailHTML(op, { pdf = false } = {}) {
   // ── Encabezado y resumen ──
   let h = `<tr><td style="background:#ea580c;border-radius:12px 12px 0 0;padding:18px 22px">` +
     `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>` +
-    `<td valign="top"><div style="${FF}font-size:11px;color:#ffedd5;letter-spacing:1.2px;text-transform:uppercase">🧯 Resumen incidente · ${new Date().toLocaleTimeString('es-CL',{hour:'2-digit',minute:'2-digit',hour12:false})} h</div>` +
+    `<td valign="top"><div style="${FF}font-size:11px;color:#ffedd5;letter-spacing:1.2px;text-transform:uppercase">🌲🔥 Resumen incidente · ${new Date().toLocaleTimeString('es-CL',{hour:'2-digit',minute:'2-digit',hour12:false})} h</div>` +
     `<div style="${FF}font-size:25px;font-weight:800;color:#ffffff;margin-top:4px;line-height:1.2">${txt(op.nombre)}</div></td>` +
     `<td valign="top" align="right" style="padding-left:12px"><div style="${FF}font-size:10px;color:#ffedd5;text-transform:uppercase;letter-spacing:.6px">N° operación</div>` +
     `<div style="${FF}font-size:28px;font-weight:800;color:#ffffff;line-height:1.1">${txt(op.numero)}</div></td></tr></table></td></tr>` +
@@ -705,7 +730,7 @@ function buildEmailHTML(op, { pdf = false } = {}) {
     `<td width="50%" valign="top" style="padding:6px 18px 14px 18px"><div style="${FF}font-size:10px;color:#86efac;text-transform:uppercase">📤 Entrega el mando</div><div style="${FF}font-size:17px;font-weight:800;color:#ffffff;margin-top:2px">${txt(op.mando_entrega).replace('color:#94a3b8', 'color:#86efac')}</div></td>` +
     `<td width="50%" valign="top" style="padding:6px 18px 14px 18px"><div style="${FF}font-size:10px;color:#86efac;text-transform:uppercase">📥 Recibe el mando</div><div style="${FF}font-size:17px;font-weight:800;color:#ffffff;margin-top:2px">${txt(op.mando_recibe).replace('color:#94a3b8', 'color:#86efac')}</div></td></tr></table></td></tr>`
 
-  const pie = `<tr><td align="center" style="${FF}font-size:11px;color:#94a3b8;padding:6px 0 4px 0">🧯 EBF Constitución · Sistema de Gestión · Generado el ${escH(new Date().toLocaleString('es-CL'))}</td></tr>`
+  const pie = `<tr><td align="center" style="${FF}font-size:11px;color:#94a3b8;padding:6px 0 4px 0">🌲🔥 EBF Constitución · Sistema de Gestión · Generado el ${escH(new Date().toLocaleString('es-CL'))}</td></tr>`
   return `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Resumen incidente — ${escH(op.nombre || 'Incidente')}</title></head>` +
     `<body style="margin:0;padding:0;background:#f1f5f9"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#f1f5f9"><tr><td align="center" style="padding:16px 8px">` +
     `<table role="presentation" width="680" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:680px">${h}${pie}</table></td></tr></table></body></html>`
@@ -720,7 +745,7 @@ function buildEmailTexto(op,{corto=false}={}){
   const combate=[op.met_directo&&'Directo',op.met_indirecto&&'Indirecto',op.met_combinado&&'Combinado'].filter(Boolean).join(' + ');
   const tac=(on,n,pts,recs)=>on?'   ✅ '+n+'\n'+((pts||[]).length?'        📍 Sector: '+pts.map(sectorLabel).join(', ')+'\n':'')+((recs||[]).length?'        🚒 Recursos: '+recs.join(', ')+'\n':''):'';
   const dur=(f,h)=>duracionTxt(op.fecha,op.hora,f,h);
-  let t='🧯 RESUMEN INCIDENTE: '+(op.nombre||'Incidente')+' · '+new Date().toLocaleTimeString('es-CL',{hour:'2-digit',minute:'2-digit',hour12:false})+' h\n════════════════════════════════\n';
+  let t='🌲🔥 RESUMEN INCIDENTE: '+(op.nombre||'Incidente')+' · '+new Date().toLocaleTimeString('es-CL',{hour:'2-digit',minute:'2-digit',hour12:false})+' h\n════════════════════════════════\n';
   t+='   N° '+(op.numero||'—')+' · '+fechaCL(op.fecha)+' · '+(op.hora||'—')+'\n';
   t+='   🚦 Fase: '+(op.fase||'—')+(op.contenido_pct?' '+op.contenido_pct+'%':'')+(op.avance_pct?'   ·   📈 Avance: '+pct+'%':'')+'\n';
   if(op.ci_nombre)t+=sec('🎖️ MANDO INICIAL')+ln(op.ci_tipo||'Mando',op.ci_nombre+(op.ci_contacto?'  ·  📞 '+op.ci_contacto:''));
@@ -765,11 +790,12 @@ async function generarPDFReporte(op){
   const doc=new DOMParser().parseFromString(buildPDFHtml(op),'text/html');
   const cont=document.createElement('div');
   cont.style.cssText='position:fixed;left:-10000px;top:0;width:210mm;background:#fff';
+  const scriptLayout=((doc.body.querySelector('script')||{}).textContent||'').replace(/window\.addEventListener\('load'[^\n]*\n?/,'');
   cont.innerHTML=doc.head.querySelector('style').outerHTML+'<style>.pg{margin:0!important;box-shadow:none!important}</style>'+doc.body.innerHTML.replace(/<script[\s\S]*?<\/script>/g,'');
   document.body.appendChild(cont);
   try{
     await new Promise(r=>setTimeout(r,120));
-    cont.querySelectorAll('.pg:not(.flow)').forEach(p=>{const f=p.querySelector('.fit');if(!f)return;const cs=getComputedStyle(p),av=p.clientHeight-parseFloat(cs.paddingTop)-parseFloat(cs.paddingBottom),h=f.offsetHeight;if(h>av){const k=Math.max(.45,av/h);f.style.transform='scale('+k+')';f.style.width=(100/k)+'%'}});
+    new Function(scriptLayout+';ebfLayout(arguments[0])')(cont);
     const pdf=new window.jspdf.jsPDF({unit:'mm',format:'a4',orientation:'portrait'});
     let primera=true;
     for(const pg of cont.querySelectorAll('.pg')){
@@ -794,6 +820,30 @@ async function compartirReportePDF(op,{asunto,texto}){
   return 'descargado'
 }
 
+function FotosIncidente({fotos=[],onChange}){
+  const ref=useRef(null);const[cargando,setCargando]=useState(false);
+  const agregar=async files=>{
+    const libres=MAX_FOTOS-fotos.length;
+    const lista=Array.from(files||[]).filter(f=>/^image\//.test(f.type)).slice(0,Math.max(0,libres));
+    if(!lista.length){if(libres<=0)alert('Máximo '+MAX_FOTOS+' fotos por incidente');return}
+    setCargando(true);
+    try{const nuevas=[];for(const f of lista){try{nuevas.push({d:await comprimirFoto(f),t:''})}catch(e){}}
+      if(nuevas.length)onChange([...fotos,...nuevas])}
+    finally{setCargando(false);if(ref.current)ref.current.value=''}
+  };
+  return<div>
+    {fotos.length>0&&<div style={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(92px,1fr))',gap:6,marginBottom:8}}>
+      {fotos.map((f,i)=><div key={i} style={{position:'relative',border:'1px solid #e2e8f0',borderRadius:6,overflow:'hidden',background:'#f8fafc'}}>
+        <img src={f.d} alt="" style={{width:'100%',height:70,objectFit:'cover',display:'block'}}/>
+        <button onClick={()=>onChange(fotos.filter((_,j)=>j!==i))} title="Quitar foto" style={{position:'absolute',top:2,right:2,width:22,height:22,borderRadius:11,border:'none',background:'rgba(220,38,38,.9)',color:'#fff',cursor:'pointer',fontSize:14,lineHeight:'20px',padding:0}}>×</button>
+        <input value={f.t||''} onChange={e=>onChange(fotos.map((x,j)=>j===i?{...x,t:e.target.value}:x))} placeholder="Descripción…" maxLength={80} style={{width:'100%',boxSizing:'border-box',border:'none',borderTop:'1px solid #e2e8f0',padding:'4px 5px',fontSize:11,background:'#fff'}}/>
+      </div>)}
+    </div>}
+    <input ref={ref} type="file" accept="image/*" multiple style={{display:'none'}} onChange={e=>agregar(e.target.files)}/>
+    <button onClick={()=>ref.current&&ref.current.click()} disabled={cargando||fotos.length>=MAX_FOTOS} style={{padding:'8px 14px',background:'#1e293b',color:'white',border:'none',borderRadius:6,cursor:'pointer',fontWeight:700,fontSize:'.8rem',opacity:(cargando||fotos.length>=MAX_FOTOS)?.6:1}}>{cargando?'Procesando…':'📷 Agregar fotos'}</button>
+    <span style={{fontSize:'.7rem',color:'#64748b',marginLeft:8}}>{fotos.length}/{MAX_FOTOS} · se comprimen y van en el PDF</span>
+  </div>
+}
 function BitacoraInput({onAdd}){
   const[v,setV]=useState('');
   const add=()=>{if(v.trim()){onAdd(v.trim());setV('')}};
@@ -883,7 +933,7 @@ function buildWA(op){
   // táctica: sector(es) de la grilla y recursos asignados
   const tacWA=(on,nombre,pts,recs)=>on?'  ✅ '+nombre+(pts?.length?' → '+pts.map(sectorLabel).join(', '):'')+(recs?.length?' · 🚒 '+recs.join(', '):'')+'\n':'';
   return encodeURIComponent(
-    '🧯 *RESUMEN INCIDENTE: '+(op.nombre||'Incidente')+' · '+new Date().toLocaleTimeString('es-CL',{hour:'2-digit',minute:'2-digit',hour12:false})+' h*\n━━━━━━━━━━━━━━━\n'+
+    '🌲🔥 *RESUMEN INCIDENTE: '+(op.nombre||'Incidente')+' · '+new Date().toLocaleTimeString('es-CL',{hour:'2-digit',minute:'2-digit',hour12:false})+' h*\n━━━━━━━━━━━━━━━\n'+
     L('📋','N°',op.numero)+L('📅','Fecha',fechaCL(op.fecha))+L('⏰','Hora',op.hora)+
     L('🎖️',op.ci_tipo||'Mando inicial',[op.ci_nombre,op.ci_contacto&&'📞 '+op.ci_contacto].filter(Boolean).join(' · '))+
     ((hayUbic(op)||op.ubic_ref)?'\n📍 *UBICACIÓN*\n'+L('📌','Coordenadas',ubicTxt(op))+L('🛣','Cómo llegar',op.ubic_ref):'')+
@@ -958,7 +1008,9 @@ function buildCroquisSVG(recs){
   </svg>`;
 }
 
-// Resumen compacto: hoja 1 (todo + croquis, se ajusta solo a 1 hoja) · hoja 2 (bitácora, si existe)
+// Resumen compacto: hoja 1 (todo + croquis; bitácora y fotos entran aquí si caben) · hoja 2 (lo que no cupo)
+// Ícono forestal (árbol con llama) para el encabezado del PDF
+const ICONO_FORESTAL = 'data:image/png;base64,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'
 function buildPDFHtml(op) {
   const esc = s => String(s == null ? '' : s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]))
   const val = v => (v === undefined || v === null || v === '') ? '—' : esc(v)
@@ -993,9 +1045,12 @@ function buildPDFHtml(op) {
   const pend = op.terreno?.includes('Pendiente') && op.pendiente?.length ? ' (' + arr(op.pendiente) + ')' : ''
   const amen = arr(op.amenazas) + (op.amenazas?.includes('Estructuras') ? ` — def: ${val(op.amenazas_cant_def)} / no def: ${val(op.amenazas_cant_nodef)}` : '') + (op.amenazas_obs ? ' · <i>' + esc(op.amenazas_obs) + '</i>' : '')
   const bit = op.bitacora || []
+  const fotos = (Array.isArray(op.fotos) ? op.fotos : []).filter(f => f && f.d)
+  const fotosHtml = `<div class="fg">${fotos.map(f => `<figure><img src="${f.d}" alt="">${f.t ? `<figcaption>${esc(f.t)}</figcaption>` : ''}</figure>`).join('')}</div>`
+  const tablaBit = `<table class="bit"><thead><tr><th style="width:55px;text-align:center">Hora</th><th>Entrada</th></tr></thead><tbody>${bit.map((e, i) => `<tr style="background:${i % 2 ? '#f8fafc' : '#fff'}"><td style="font-weight:700;color:#1d4ed8;font-family:monospace;text-align:center">${esc(e.hora)}</td><td>${esc(e.texto)}</td></tr>`).join('')}</tbody></table>`
 
   const cab = (sub) => `<div class="hdr">
-      <div style="font-size:20pt;line-height:1">🧯</div>
+      <img src="${ICONO_FORESTAL}" alt="" style="width:30px;height:30px;border-radius:7px;background:#fff;flex-shrink:0">
       <div style="flex:1;min-width:0"><h1>RESUMEN INCIDENTE: ${esc(nombre)} · ${horaRes} h</h1>${sub ? `<div class="sub">${sub}</div>` : ''}</div>
       <div style="text-align:right;flex-shrink:0"><div class="nlbl">N° Operación</div><div class="nnum">${val(op.numero)}</div></div>
     </div><div class="stripe"></div>`
@@ -1036,6 +1091,10 @@ body{font-family:'Segoe UI',Arial,sans-serif;font-size:8.2pt;line-height:1.28;co
 .mando{display:grid;grid-template-columns:1fr 1fr;gap:12px;background:linear-gradient(135deg,#14532d,#166534);color:#fff;border-radius:5px;padding:5px 10px;margin-top:4px}
 .mando .label{font-size:5.8pt;text-transform:uppercase;opacity:.65}.mando .name{font-size:10pt;font-weight:900;border-bottom:1px solid rgba(255,255,255,.25);padding-bottom:2px}
 .mando .firma{height:20px;border-bottom:1px dashed rgba(255,255,255,.3)}.mando .fl{font-size:5.6pt;opacity:.55;margin-top:1px}
+.fg{display:grid;grid-template-columns:repeat(6,1fr);gap:3px;padding:3px}.fg figure{margin:0;break-inside:avoid}.fg img{width:100%;height:21mm;object-fit:cover;display:block;border-radius:2px;border:1px solid #cbd5e1}.fg figcaption{font-size:6.3pt;color:#475569;line-height:1.15;padding-top:1px;text-align:center;overflow-wrap:anywhere}
+.fot2 .fg{grid-template-columns:repeat(3,1fr);gap:6px;padding:0}.fot2 .fg img{height:50mm}.fot2 .fg figcaption{font-size:8pt}
+.fot1.mini .fg{grid-template-columns:repeat(8,1fr);gap:2px}.fot1.mini .fg img{height:14mm}.fot1.mini .fg figcaption{display:none}
+.fot1{display:none}.bit1{display:none}.bit1 table.bit td{font-size:7.6pt;padding:2px 8px}.bit1 table.bit th{font-size:7pt;padding:2px 8px}
 .foot{display:flex;justify-content:space-between;margin-top:3px;font-size:6pt;color:#94a3b8;border-top:1px solid #e2e8f0;padding-top:2px}
 table.bit{width:100%;border-collapse:collapse}table.bit th{background:#374151;color:#fff;padding:3px 8px;font-size:7.5pt;text-align:left}
 table.bit td{padding:3px 8px;font-size:8pt;border-bottom:1px solid #e2e8f0;vertical-align:top}
@@ -1113,25 +1172,38 @@ table.bit td{padding:3px 8px;font-size:8pt;border-bottom:1px solid #e2e8f0;verti
 
     </div>
   </div>
+  ${fotos.length ? `<div class="sec fot1" style="margin-top:4px">${secT('n', '📷 FOTOGRAFÍAS DEL INCIDENTE (' + fotos.length + ')')}<div class="sb" style="padding:0">${fotosHtml}</div></div>` : ''}
+  ${bit.length ? `<div class="sec bit1" style="margin-top:4px">${secT('n', '📓 BITÁCORA DE LA OPERACIÓN')}<div class="sb" style="padding:0">${tablaBit}</div></div>` : ''}
   <div class="mando">
     <div><div class="label">P · Entrega el mando</div><div class="name">${val(op.mando_entrega)}</div><div class="firma"></div><div class="fl">Firma / RUT</div></div>
     <div><div class="label">P · Recibe el mando</div><div class="name">${val(op.mando_recibe)}</div><div class="firma"></div><div class="fl">Firma / RUT</div></div>
   </div>
-  <div class="foot"><span>🧯 EBF Constitución</span><span>Resumen generado el ${fechaRes} a las ${horaRes} h${bit.length ? ' · Bitácora en hoja 2' : ''}</span></div>
+  <div class="foot"><span>🌲🔥 EBF Constitución <span style="font-size:.85em;opacity:.7">· App creada por Juan Alarcón Saavedra</span></span><span>Resumen generado el ${fechaRes} a las ${horaRes} h<span class="bitnote"></span></span></div>
 </div></div>
 
-${bit.length ? `<div class="pg flow"><div>
-  ${cab('📓 Bitácora de la operación')}
-  <div style="margin-top:6px"><table class="bit"><thead><tr><th style="width:55px;text-align:center">Hora</th><th>Entrada</th></tr></thead><tbody>
-  ${bit.map((e, i) => `<tr style="background:${i % 2 ? '#f8fafc' : '#fff'}"><td style="font-weight:700;color:#1d4ed8;font-family:monospace;text-align:center">${esc(e.hora)}</td><td>${esc(e.texto)}</td></tr>`).join('')}
-  </tbody></table></div>
+${(bit.length || fotos.length) ? `<div class="pg flow"><div>
+  ${cab('<span class="p2t"></span>')}
+  ${bit.length ? `<div class="bit2" style="margin-top:6px">${secT('n', '📓 BITÁCORA DE LA OPERACIÓN')}<div style="margin-top:3px">${tablaBit}</div></div>` : ''}
+  ${fotos.length ? `<div class="fot2" style="margin-top:8px">${secT('n', '📷 FOTOGRAFÍAS DEL INCIDENTE (' + fotos.length + ')')}<div style="margin-top:4px">${fotosHtml}</div></div>` : ''}
 </div></div>` : ''}
 
 <script>
-function ebfFit(){document.querySelectorAll('.pg:not(.flow)').forEach(function(p){var f=p.querySelector('.fit');if(!f)return;f.style.transform='';f.style.width='';
-var cs=getComputedStyle(p),avail=p.clientHeight-parseFloat(cs.paddingTop)-parseFloat(cs.paddingBottom),h=f.offsetHeight;
-if(h>avail){var s=Math.max(.45,avail/h);f.style.transform='scale('+s+')';f.style.width=(100/s)+'%'}})}
-window.addEventListener('load',ebfFit);
+function ebfLayout(root){root=root||document;var p1=root.querySelector('.pg:not(.flow)'),p2=root.querySelector('.pg.flow');if(!p1)return;
+var f=p1.querySelector('.fit');if(!f)return;
+var B1=p1.querySelector('.bit1'),F1=p1.querySelector('.fot1'),note=p1.querySelector('.bitnote');
+var B2=p2&&p2.querySelector('.bit2'),F2=p2&&p2.querySelector('.fot2');
+function avail(){var cs=getComputedStyle(p1);return p1.clientHeight-parseFloat(cs.paddingTop)-parseFloat(cs.paddingBottom)}
+function on(e,v){if(e)e.style.display=v?'block':'none'}
+f.style.transform='';f.style.width='';
+var ops=[[1,1,0],[1,1,1],[1,0,0],[0,1,0],[0,1,1],[0,0,0]],pick=[0,0,0],ok=false;
+for(var k=0;k<ops.length;k++){on(B1,ops[k][0]);on(F1,ops[k][1]);if(F1)F1.className='sec fot1'+(ops[k][2]?' mini':'');if(f.offsetHeight<=avail()){pick=ops[k];ok=true;break}}
+if(!ok){on(B1,0);on(F1,0);var h=f.offsetHeight,a=avail();if(h>a){var s=Math.max(.45,a/h);f.style.transform='scale('+s+')';f.style.width=(100/s)+'%'}}
+var mB=B1?!pick[0]:0,mF=F1?!pick[1]:0,tx=[];
+if(B2){if(mB){tx.push('Bitácora')}else{B2.parentNode.removeChild(B2)}}
+if(F2){if(mF){tx.push('Fotografías')}else{F2.parentNode.removeChild(F2)}}
+if(p2){if(!tx.length){p2.parentNode.removeChild(p2)}else{var t=p2.querySelector('.p2t');if(t)t.textContent=tx.join(' y ')+' del incidente'}}
+if(note)note.textContent=tx.length?' · '+tx.join(' y ')+' en hoja 2':((B1||F1)?' · Anexos incluidos':'')}
+window.addEventListener('load',function(){ebfLayout()});
 <\/script>
 </body></html>`
 }
@@ -1232,7 +1304,7 @@ function App(){
 
   if(!op)return<div id="app">
     {toast&&<div className="toast">{toast}</div>}
-    <div className="hdr"><div style={{flex:1,minWidth:0}}><div className="sub">PRIMER RESPONDEDOR FORESTAL · v10 (30-dic)</div><h1 style={{fontSize:'1rem',whiteSpace:'normal',lineHeight:1.15}}>🧯 EBF Operaciones</h1></div><div className="hdr-actions">{!esAppInstalada()&&<button className="hdr-btn" onClick={pantallaCompleta} title="Pantalla completa (oculta la barra del navegador)">⛶</button>}{canInstall&&!esAppInstalada()&&<button className="hdr-btn" onClick={instalar} title="Instalar como app">📲</button>}<button className="hdr-btn" onClick={actualizar} title="Actualizar la pantalla">🔄</button><button className="hdr-btn" onClick={exportarRespaldo} title="Guardar respaldo">📤</button><label className="hdr-btn" style={{cursor:'pointer'}} title="Restaurar respaldo">📥<input type="file" accept=".json,application/json" style={{display:'none'}} onChange={e=>{const f=e.target.files[0];if(f)importarRespaldo(f,n=>{dbLoadOps().then(setOps);showToast(n<0?'⚠️ Archivo no válido':'📥 '+n+' operación(es) restauradas')});e.target.value=''}}/></label><button className="hdr-btn" onClick={nueva}>+ Nueva</button></div></div>
+    <div className="hdr"><div style={{flex:1,minWidth:0}}><div className="sub">PRIMER RESPONDEDOR FORESTAL · v13 (30-dic)</div><h1 style={{fontSize:'1rem',whiteSpace:'normal',lineHeight:1.15}}><img src="icon-192.png" alt="" style={{height:'1.25em',width:'1.25em',verticalAlign:'-.25em',marginRight:6,borderRadius:5,background:'#fff'}}/>EBF Operaciones</h1></div><div className="hdr-actions">{!esAppInstalada()&&<button className="hdr-btn" onClick={pantallaCompleta} title="Pantalla completa (oculta la barra del navegador)">⛶</button>}{canInstall&&!esAppInstalada()&&<button className="hdr-btn" onClick={instalar} title="Instalar como app">📲</button>}<button className="hdr-btn" onClick={actualizar} title="Actualizar la pantalla">🔄</button><button className="hdr-btn" onClick={exportarRespaldo} title="Guardar respaldo">📤</button><label className="hdr-btn" style={{cursor:'pointer'}} title="Restaurar respaldo">📥<input type="file" accept=".json,application/json" style={{display:'none'}} onChange={e=>{const f=e.target.files[0];if(f)importarRespaldo(f,n=>{dbLoadOps().then(setOps);showToast(n<0?'⚠️ Archivo no válido':'📥 '+n+' operación(es) restauradas')});e.target.value=''}}/></label><button className="hdr-btn" onClick={nueva}>+ Nueva</button></div></div>
     <div className="scroll">
       {ops.length===0?<div className="empty"><div style={{fontSize:'3rem',marginBottom:12}}>🔥</div><p>Sin operaciones</p><p style={{fontSize:'.8rem',marginTop:6}}>Toca "+ Nueva" para comenzar</p></div>
       :ops.map(o=><div key={o.id} className={'op-item '+(o.estado==='cerrada'?'cerrada':'')}>
@@ -1242,6 +1314,7 @@ function App(){
         {o.estado==='activa'||!o.estado?<button onClick={()=>pedirCierre(o)} title="Cerrar el incidente" style={{padding:'6px 9px',background:'#16a34a',color:'white',border:'none',borderRadius:5,cursor:'pointer',fontSize:'.8rem',fontWeight:600,marginRight:5}}>✅ Cerrar</button>:<button onClick={()=>reabrir(o)} title="Reabrir el incidente" style={{padding:'6px 9px',background:'#f1f5f9',color:'#475569',border:'1px solid #cbd5e1',borderRadius:5,cursor:'pointer',fontSize:'.8rem',fontWeight:600,marginRight:5}}>↩️ Reabrir</button>}
         <button onClick={()=>del(o.id)} style={{padding:'6px 9px',background:'#fee2e2',color:'#dc2626',border:'none',borderRadius:5,cursor:'pointer',fontSize:'.85rem'}}>🗑</button>
       </div>)}
+      <div style={{textAlign:'center',fontSize:'.62rem',color:'#94a3b8',padding:'14px 0 6px'}}>Creado por Juan Alarcón Saavedra · EBF Constitución</div>
     </div>
     {cierre&&<div className="modal-bg" onClick={()=>setCierre(null)}><div className="modal" onClick={e=>e.stopPropagation()}>
       <div className="modal-title">🏁 Cerrar incidente</div>
@@ -1339,6 +1412,7 @@ function App(){
       <div className="bita-list">{(op.bitacora||[]).length===0?<div style={{padding:10,fontSize:'.8rem',color:'#94a3b8',textAlign:'center',fontStyle:'italic'}}>Sin entradas</div>:[...(op.bitacora||[])].reverse().map((e,i)=><div key={i} className="bita-row"><span className="bita-hora">{e.hora}</span><span className="bita-txt">{e.texto}</span><button className="bita-del" onClick={()=>s('bitacora',(op.bitacora||[]).filter((_,j)=>j!==(op.bitacora.length-1-i)))}>×</button></div>)}</div>
       <BitacoraInput onAdd={texto=>s('bitacora',[...(op.bitacora||[]),{hora:new Date().toTimeString().slice(0,5),texto}])}/>
     </Sec>
+    <Sec title="📷 Fotografías del incidente" color="navy"><FotosIncidente fotos={op.fotos||[]} onChange={v=>s('fotos',v)}/></Sec>
   </div>,
   <div style={{display:'flex',flexDirection:'column',gap:8}}>
     <div style={{fontSize:'.78rem',color:'#64748b',lineHeight:1.5}}>🟧 <b>PC</b> · 🟡 <b>E</b> (Área Espera) · 🔷 <b>PAP</b> — agrega y arrastra</div>
